@@ -1,5 +1,10 @@
 import type { ContextMeter } from "../context-meter/context-meter";
-import { GenerationSession, type Candidate, type GenerationOptions } from "../generation/generation-session";
+import {
+  GenerationSession,
+  type Candidate,
+  type GenerationListener,
+  type GenerationOptions,
+} from "../generation/generation-session";
 import type { Model } from "../model/model";
 import type { ContextPiece, GenerationView } from "./generation-view";
 import { visibleTokens } from "./visible-tokens";
@@ -28,6 +33,7 @@ export class GenerationController {
   private running: Promise<void> | undefined;
   /** The step the visitor picked; while unset, the selection follows the latest step. */
   private pinnedStep: number | undefined;
+  private readonly listeners: GenerationListener[] = [];
 
   constructor(
     private readonly model: Model,
@@ -144,12 +150,24 @@ export class GenerationController {
     this.options = { ...this.options, temperature };
   }
 
+  /**
+   * Calls `listener` with the Generation events of this session and every later one
+   * (e.g. after a new seed text), so a subscriber such as sound needn't follow sessions.
+   *
+   * @example controller.subscribe((event) => cues.hearGeneration(event));
+   */
+  subscribe(listener: GenerationListener): void {
+    this.listeners.push(listener);
+    this.session?.subscribe(listener);
+  }
+
   private async startSession(): Promise<void> {
     const seedText = this.seedText;
     const session = await GenerationSession.start(this.model, seedText, this.options);
     this.session = session;
     this.sessionSeedText = seedText;
     this.pinnedStep = undefined;
+    for (const listener of this.listeners) session.subscribe(listener);
     session.subscribe((event) => {
       if (event.type === "started") this.setGenerating(true);
       if (event.type === "step" || event.type === "forced") this.showSession(session, seedText);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Candidate, GenerationStep } from "../generation/generation-session";
+import type { Candidate, GenerationEvent, GenerationStep } from "../generation/generation-session";
 import { ContextMeter } from "../context-meter/context-meter";
 import { FakeModel } from "../model/fake-model";
 import type { LoadProgress } from "../model/model";
@@ -234,6 +234,20 @@ describe("GenerationController", () => {
 
     expect(view.context).toEqual([]);
     expect(view.knobEnabled).toBe(false);
+  });
+
+  it("passes every session's Generation events to its subscribers, across a new seed text", async () => {
+    const controller = new GenerationController(skyModel(), new SpyGenerationView());
+    const events: GenerationEvent["type"][] = [];
+    controller.subscribe((event) => events.push(event.type));
+    await controller.showSeed("The sky");
+    await controller.loadModel();
+
+    await controller.generateOneToken();
+    await controller.showSeed("The");
+    await controller.generateOneToken();
+
+    expect(events).toEqual(["started", "step", "finished", "started", "step", "finished"]);
   });
 });
 
