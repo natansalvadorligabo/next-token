@@ -34,6 +34,16 @@ export type GenerationEvent =
   | { readonly type: "finished" }
   | { readonly type: "stopped" };
 
+/**
+ * Irrelevant text added to the Context to show Influence spreading thin. Blocks sit before the
+ * seed: the model continues raw text, so anything after the seed would be what it continues.
+ */
+export interface NoiseBlock {
+  /** Unique within its session, so the block can be removed (and counted as one Influence piece). */
+  readonly id: number;
+  readonly tokens: readonly Token[];
+}
+
 export type GenerationListener = (event: GenerationEvent) => void;
 
 export interface GenerationOptions {
@@ -52,6 +62,8 @@ export interface GenerationOptions {
  */
 export class GenerationSession {
   private readonly tokens: Token[];
+  private readonly noise: NoiseBlock[] = [];
+  private nextNoiseId = 1;
   private readonly history: GenerationStep[] = [];
   private readonly listeners = new Set<GenerationListener>();
 
@@ -77,9 +89,37 @@ export class GenerationSession {
     return new GenerationSession(model, await model.tokenize(seedText), options);
   }
 
-  /** Everything the model sees: the seed Tokens followed by every generated Token. */
+  /** Everything the model sees: the Noise blocks, then the seed Tokens, then every generated Token. */
   get context(): readonly Token[] {
-    return this.tokens;
+    return [...this.noise.flatMap((block) => block.tokens), ...this.tokens];
+  }
+
+  /** The Noise blocks in the Context, oldest first. */
+  get noiseBlocks(): readonly NoiseBlock[] {
+    return this.noise;
+  }
+
+  /**
+   * Tokenizes `text` and adds it to the Context as one Noise block, after any earlier blocks
+   * and before the seed. The following Generation steps read it.
+   *
+   * @example const block = await session.addNoise(noiseText("en", "lighthouse"));
+   */
+  async addNoise(text: string): Promise<NoiseBlock> {
+    const block = { id: this.nextNoiseId++, tokens: await this.model.tokenize(text) };
+    this.noise.push(block);
+    return block;
+  }
+
+  /**
+   * Takes one Noise block out of the Context; the following Generation steps no longer read it.
+   *
+   * @example session.removeNoise(block.id);
+   */
+  removeNoise(id: number): void {
+    const index = this.noise.findIndex((block) => block.id === id);
+    if (index === -1) throw new Error(`expected the id of a Noise block in the Context, got ${id}`);
+    this.noise.splice(index, 1);
   }
 
   /** Every Generation step so far, oldest first. */
@@ -165,7 +205,7 @@ export class GenerationSession {
 
   private async runStep(signal?: AbortSignal): Promise<void> {
     const logits = await this.model.nextTokenLogits(
-      this.tokens.map((token) => token.id),
+      this.context.map((token) => token.id),
       signal,
     );
     const ranked = mostLikelyTokens(logits, CANDIDATE_COUNT, this.temperature);

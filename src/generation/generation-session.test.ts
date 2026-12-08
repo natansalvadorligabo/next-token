@@ -182,3 +182,46 @@ describe("GenerationSession temperature", () => {
     expect(() => session.changeTemperature(-0.1)).toThrow("expected a temperature of 0 or more, got -0.1");
   });
 });
+
+/** After " sky" it prefers " is", unless Noise about cats is anywhere in the Context. */
+function distractibleModel(): FakeModel {
+  return new FakeModel({
+    vocabulary: ["The", " sky", " is", " was", " Cats", " purr", "."],
+    nextProbabilities: (context): Record<string, number> => {
+      if (context.at(-1) !== " sky") return { ".": 1 };
+      return context.includes(" purr") ? { " is": 0.5, " was": 0.5 } : { " is": 0.9, " was": 0.1 };
+    },
+  });
+}
+
+describe("GenerationSession Noise", () => {
+  it("adds a Noise block before the seed, so the model reads it but still continues the seed", async () => {
+    const session = await GenerationSession.start(distractibleModel(), "The sky", { temperature: 1, random: () => 0 });
+
+    await session.addNoise(" Cats purr.");
+    await session.generate(1);
+
+    expect(contextText(session)).toBe(" Cats purr.The sky is");
+    expect(session.steps[0]!.chosen.probability).toBeCloseTo(0.5);
+  });
+
+  it("keeps each Noise block identifiable, in the order added, and removes one by its id", async () => {
+    const session = await GenerationSession.start(distractibleModel(), "The sky", { temperature: 1, random: () => 0 });
+    const cats = await session.addNoise(" Cats purr.");
+    const dots = await session.addNoise("..");
+
+    expect(session.noiseBlocks.map((block) => block.tokens.length)).toEqual([3, 2]);
+    session.removeNoise(cats.id);
+    await session.generate(1);
+
+    expect(session.noiseBlocks).toEqual([dots]);
+    expect(contextText(session)).toBe("..The sky is");
+    expect(session.steps[0]!.chosen.probability).toBeCloseTo(0.9);
+  });
+
+  it("refuses to remove a Noise block it doesn't have", async () => {
+    const session = await GenerationSession.start(distractibleModel(), "The sky");
+
+    expect(() => session.removeNoise(7)).toThrow("expected the id of a Noise block in the Context, got 7");
+  });
+});
