@@ -1,0 +1,526 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Colour and typography tokens, in the clean AI Elements style. */
+:root {
+  --background: oklch(0.985 0 0);
+  --foreground: oklch(0.21 0.006 285.9);
+  --card: oklch(1 0 0);
+  --muted: oklch(0.967 0.001 286.4);
+  --muted-foreground: oklch(0.52 0.014 285.9);
+  --border: oklch(0.92 0.004 286.3);
+  --input: oklch(0.89 0.004 286.3);
+  --primary: oklch(0.21 0.006 285.9);
+  --primary-foreground: oklch(0.985 0 0);
+  --accent: oklch(0.62 0.17 160);
+  --accent-soft: oklch(0.62 0.17 160 / 0.14);
+  --forced: oklch(0.66 0.17 55);
+  --forced-soft: oklch(0.66 0.17 55 / 0.16);
+  --influence: oklch(0.6 0.2 285);
+  --danger: oklch(0.58 0.22 27);
+  --tok-a: oklch(0.21 0.006 285.9 / 0.045);
+  --tok-b: oklch(0.21 0.006 285.9 / 0.095);
+  --ring: oklch(0.21 0.006 285.9 / 0.35);
+  --shadow: 0 1px 2px oklch(0 0 0 / 0.05), 0 1px 1px oklch(0 0 0 / 0.03);
+  --radius: 0.75rem;
+}
+
+.dark {
+  --background: oklch(0.15 0.004 285.8);
+  --foreground: oklch(0.97 0 0);
+  --card: oklch(0.195 0.005 285.8);
+  --muted: oklch(0.26 0.006 286);
+  --muted-foreground: oklch(0.72 0.012 286);
+  --border: oklch(1 0 0 / 0.1);
+  --input: oklch(1 0 0 / 0.16);
+  --primary: oklch(0.96 0 0);
+  --primary-foreground: oklch(0.21 0.006 285.9);
+  --accent: oklch(0.76 0.15 162);
+  --accent-soft: oklch(0.76 0.15 162 / 0.18);
+  --forced: oklch(0.8 0.15 70);
+  --forced-soft: oklch(0.8 0.15 70 / 0.18);
+  --influence: oklch(0.72 0.17 285);
+  --danger: oklch(0.7 0.19 25);
+  --tok-a: oklch(1 0 0 / 0.05);
+  --tok-b: oklch(1 0 0 / 0.11);
+  --ring: oklch(1 0 0 / 0.45);
+  --shadow: 0 1px 2px oklch(0 0 0 / 0.4);
+}
+
+@theme inline {
+  --font-sans: 'Inter', 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-forced: var(--forced);
+  --color-danger: var(--danger);
+}
+
+@layer base {
+  html {
+    font-size: 16px;
+  }
+  @media (min-width: 1280px) {
+    /* Bigger everything on wide screens and projectors. */
+    html {
+      font-size: 17px;
+    }
+  }
+  * {
+    border-color: var(--border);
+  }
+  body {
+    font-family: var(--font-sans);
+    overflow-x: hidden;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+  .label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+  .link {
+    color: var(--foreground);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .logo-dot {
+    width: 0.7em;
+    height: 0.7em;
+    border-radius: 999px;
+    background: var(--accent);
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+  .control {
+    background: var(--card);
+    border: 1px solid var(--input);
+    border-radius: calc(var(--radius) - 0.25rem);
+    padding-inline: 0.75rem;
+    font-size: 0.95rem;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    height: 2.5rem;
+    padding-inline: 1rem;
+    border: 1px solid var(--input);
+    border-radius: calc(var(--radius) - 0.25rem);
+    background: var(--card);
+    font-weight: 500;
+    font-size: 0.95rem;
+    white-space: nowrap;
+    transition: background 0.15s;
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--muted);
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    border-color: var(--primary);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--primary);
+    opacity: 0.9;
+  }
+  .btn-danger {
+    color: var(--danger);
+  }
+  .icon-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border: 1px solid var(--input);
+    border-radius: calc(var(--radius) - 0.25rem);
+    background: var(--card);
+  }
+  .icon-btn:hover {
+    background: var(--muted);
+  }
+  .icon-btn svg {
+    width: 1.15rem;
+    height: 1.15rem;
+  }
+  .segmented {
+    display: inline-flex;
+    height: 2.5rem;
+    padding: 0.2rem;
+    border: 1px solid var(--input);
+    border-radius: calc(var(--radius) - 0.25rem);
+    background: var(--muted);
+  }
+  .segmented button {
+    padding-inline: 0.7rem;
+    border-radius: calc(var(--radius) - 0.4rem);
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--muted-foreground);
+  }
+  .segmented button[aria-pressed='true'] {
+    background: var(--card);
+    color: var(--foreground);
+    box-shadow: var(--shadow);
+  }
+  .chip {
+    height: 2.25rem;
+    padding-inline: 0.85rem;
+    border-radius: 999px;
+    border: 1px solid var(--input);
+    background: var(--card);
+    font-size: 0.95rem;
+    font-weight: 500;
+  }
+  .chip:hover {
+    background: var(--muted);
+  }
+  .chip[aria-pressed='true'] {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    border-color: var(--primary);
+  }
+  .chip-ghost {
+    border-style: dashed;
+  }
+  .notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--card);
+    font-size: 0.95rem;
+  }
+  .notice-warn {
+    border-color: var(--forced);
+    background: var(--forced-soft);
+  }
+  .progress {
+    position: relative;
+    height: 0.4rem;
+    flex: 1 1 12rem;
+    border-radius: 999px;
+    background: var(--muted);
+    overflow: hidden;
+  }
+  .progress > span {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width 0.2s;
+  }
+  .progress-indeterminate > span {
+    width: 30% !important;
+    animation: slide 1.1s ease-in-out infinite;
+  }
+  @keyframes slide {
+    from {
+      left: -30%;
+    }
+    to {
+      left: 100%;
+    }
+  }
+
+  /* The Context, rendered as Tokens. Large for projectors. */
+  .context-view {
+    max-height: min(52vh, 34rem);
+    overflow-y: auto;
+    padding: 1rem;
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) - 0.25rem);
+    background: var(--background);
+    font-size: clamp(1.2rem, 1rem + 0.9vw, 1.65rem);
+    line-height: 1.75;
+    overflow-wrap: anywhere;
+  }
+  .text-run {
+    white-space: pre-wrap;
+  }
+  .tok {
+    border-radius: 0.2em;
+    padding-block: 0.08em;
+    background: var(--tok-a);
+    transition: background 0.25s;
+  }
+  .tok:nth-child(even) {
+    background: var(--tok-b);
+  }
+  .tok.gen {
+    cursor: pointer;
+    color: var(--foreground);
+    background: var(--accent-soft);
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .tok.gen:nth-child(even) {
+    background: color-mix(in oklch, var(--accent-soft) 100%, var(--tok-a));
+  }
+  .tok.gen:hover {
+    background: color-mix(in oklch, var(--accent) 30%, transparent);
+  }
+  .tok.forced {
+    background: var(--forced-soft) !important;
+    box-shadow: inset 0 -2px 0 var(--forced);
+    font-style: italic;
+  }
+  .tok.selected {
+    outline: 2px solid var(--foreground);
+    outline-offset: 1px;
+  }
+  .tok.target {
+    outline: 2px solid var(--influence);
+    outline-offset: 1px;
+  }
+  .tok.shaded,
+  .tok.shaded:nth-child(even) {
+    background: color-mix(in oklch, var(--influence) calc(var(--inf) * 75%), transparent);
+    box-shadow: none;
+  }
+  .tok.measuring {
+    animation: pulse 1s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.55;
+    }
+  }
+
+  .noise-block {
+    margin-bottom: 0.75rem;
+    padding: 0.6rem 0.8rem;
+    border: 1px dashed var(--muted-foreground);
+    border-radius: calc(var(--radius) - 0.25rem);
+    background: repeating-linear-gradient(-45deg, transparent 0 10px, var(--tok-a) 10px 20px);
+    font-size: 0.95rem;
+    line-height: 1.5;
+  }
+  .noise-block.shaded {
+    background: color-mix(in oklch, var(--influence) calc(var(--inf) * 75%), transparent);
+  }
+  .noise-text {
+    margin-top: 0.5rem;
+    max-height: 12rem;
+    overflow-y: auto;
+    color: var(--muted-foreground);
+    white-space: pre-wrap;
+  }
+  .noise-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.05rem 0.55rem;
+    border-radius: 999px;
+    background: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  /* The knob at the end of the text. */
+  .knob {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: 1.5em;
+    height: 1.5em;
+    margin-left: 0.2em;
+    vertical-align: -0.3em;
+    border-radius: 999px;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    box-shadow: 0 0 0 0.25em var(--accent-soft);
+    transition: transform 0.15s, box-shadow 0.2s;
+  }
+  .knob:hover {
+    transform: scale(1.08);
+  }
+  .knob svg {
+    width: 55%;
+    height: 55%;
+  }
+  .knob[data-state='dragging'] {
+    cursor: grabbing;
+    transform: scale(1.15);
+    box-shadow: 0 0 0 0.4em var(--accent-soft);
+  }
+  .knob[data-state='generating'] {
+    cursor: pointer;
+    background: var(--accent);
+    animation: breathe 1.2s ease-in-out infinite;
+  }
+  .knob:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+    animation: none;
+  }
+  @keyframes breathe {
+    50% {
+      box-shadow: 0 0 0 0.5em var(--accent-soft);
+    }
+  }
+
+  #drag-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 50;
+    display: none;
+  }
+  #drag-layer.active {
+    display: block;
+  }
+  #drag-line {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  #drag-line line {
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-dasharray: 5 6;
+  }
+  #drag-count {
+    position: absolute;
+    transform: translate(-50%, -150%);
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-size: 1.15rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    box-shadow: var(--shadow);
+  }
+
+  /* Candidates. */
+  .cand {
+    display: grid;
+    grid-template-columns: minmax(4.5rem, 40%) 1fr 3.6rem;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    padding: 0.3rem 0.4rem;
+    border-radius: 0.5rem;
+    text-align: left;
+  }
+  .cand:hover {
+    background: var(--muted);
+  }
+  .cand-token {
+    justify-self: start;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: pre;
+    padding: 0.1rem 0.45rem;
+    border-radius: 0.35rem;
+    background: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 1rem;
+  }
+  .cand-bar {
+    position: relative;
+    height: 0.65rem;
+    border-radius: 999px;
+    background: var(--muted);
+    overflow: hidden;
+  }
+  .cand-bar > span {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: inherit;
+    background: var(--muted-foreground);
+    opacity: 0.55;
+    transition: width 0.25s;
+  }
+  .cand-pct {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+  .cand.chosen .cand-token {
+    background: var(--accent);
+    color: oklch(0.15 0 0);
+  }
+  .cand.chosen .cand-bar > span {
+    background: var(--accent);
+    opacity: 1;
+  }
+  .cand.chosen.forced .cand-token,
+  .cand.chosen.forced .cand-bar > span {
+    background: var(--forced);
+  }
+
+  .meter-track {
+    position: relative;
+    height: 0.7rem;
+    border-radius: 999px;
+    background: var(--muted);
+    overflow: hidden;
+  }
+  .meter-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    min-width: 0.35rem;
+    border-radius: inherit;
+    transition: width 0.25s, background 0.4s;
+  }
+  .meter-mark {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 15%;
+    width: 2px;
+    background: var(--muted-foreground);
+    opacity: 0.5;
+  }
+
+  .stat-grid {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.35rem 1rem;
+  }
+  .stat-grid dt {
+    color: var(--muted-foreground);
+  }
+  .stat-grid dd {
+    color: var(--foreground);
+    font-variant-numeric: tabular-nums;
+  }
+}
