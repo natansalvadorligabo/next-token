@@ -16,15 +16,20 @@ export interface GenerationStep {
   readonly chosen: Candidate;
   /** The most likely Candidates, most likely first. */
   readonly candidates: readonly Candidate[];
+  /** True when `chosen` is a Forced token: the visitor picked it in place of the model's choice. */
+  readonly forced?: boolean;
 }
 
 /**
  * What a session tells its subscribers (UI, sound).
  * A generation starts, then has one `step` per Token appended, then ends with
  * `finished` (all steps ran) or `stopped` (the signal was aborted).
+ * Forcing a Candidate is a generation too: `forced` comes right after `started`, once the
+ * steps from `stepIndex` on have been replaced by the Forced token's step.
  */
 export type GenerationEvent =
   | { readonly type: "started" }
+  | { readonly type: "forced"; readonly stepIndex: number; readonly step: GenerationStep }
   | { readonly type: "step"; readonly step: GenerationStep }
   | { readonly type: "finished" }
   | { readonly type: "stopped" };
@@ -111,6 +116,41 @@ export class GenerationSession {
    */
   async generate(count: number, signal?: AbortSignal): Promise<void> {
     this.emit({ type: "started" });
+    await this.runSteps(count, signal);
+  }
+
+  /**
+   * Makes `candidate` a Forced token at step `stepIndex`: it replaces the model's choice there,
+   * every later Token is dropped, and as many Tokens as followed it are generated again from
+   * the new Context. Aborting `signal` stops that regeneration, as in `generate`.
+   *
+   * @example await session.forceCandidate(2, session.steps[2].candidates[1], stop.signal);
+   */
+  async forceCandidate(stepIndex: number, candidate: Candidate, signal?: AbortSignal): Promise<void> {
+    const replaced = this.stepAt(stepIndex);
+    if (!replaced.candidates.some((entry) => entry.token.id === candidate.token.id)) {
+      throw new Error(`expected one of the Candidates of step ${stepIndex}, got "${candidate.token.text}"`);
+    }
+    const followingCount = this.history.length - stepIndex - 1;
+    const step: GenerationStep = { chosen: candidate, candidates: replaced.candidates, forced: true };
+    const seedLength = this.tokens.length - this.history.length;
+    this.tokens.splice(seedLength + stepIndex, Infinity, candidate.token);
+    this.history.splice(stepIndex, Infinity, step);
+    this.emit({ type: "started" });
+    this.emit({ type: "forced", stepIndex, step });
+    await this.runSteps(followingCount, signal);
+  }
+
+  private stepAt(stepIndex: number): GenerationStep {
+    const step = this.history[stepIndex];
+    if (!step) {
+      throw new Error(`expected a Generation step from 0 to ${this.history.length - 1}, got ${stepIndex}`);
+    }
+    return step;
+  }
+
+  /** Runs up to `count` steps, then emits `finished`, or `stopped` if `signal` was aborted. */
+  private async runSteps(count: number, signal?: AbortSignal): Promise<void> {
     try {
       for (let i = 0; i < count && !signal?.aborted; i++) await this.runStep(signal);
     } catch (error) {
