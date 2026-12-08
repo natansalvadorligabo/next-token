@@ -1,3 +1,4 @@
+import type { ContextMeter } from "../context-meter/context-meter";
 import { GenerationSession } from "../generation/generation-session";
 import type { Model } from "../model/model";
 import type { ContextPiece, GenerationView } from "./generation-view";
@@ -20,6 +21,8 @@ export class GenerationController {
   constructor(
     private readonly model: Model,
     private readonly view: GenerationView,
+    /** Measured with the Context's size in Tokens whenever it changes. */
+    private readonly meter?: ContextMeter,
   ) {}
 
   /** Downloads and warms up the model, then starts a session on the current seed text. */
@@ -67,6 +70,7 @@ export class GenerationController {
   private showSession(session: GenerationSession): void {
     this.view.showContext(contextPieces(session));
     this.view.showCandidates(session.steps.at(-1));
+    this.meter?.measure(session.context.length);
   }
 }
 

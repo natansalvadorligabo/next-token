@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GenerationStep } from "../generation/generation-session";
+import { ContextMeter } from "../context-meter/context-meter";
 import { FakeModel } from "../model/fake-model";
 import type { LoadProgress } from "../model/model";
 import { GenerationController } from "./generation-controller";
@@ -73,5 +74,18 @@ describe("GenerationController", () => {
     ]);
     expect(view.candidates?.chosen.token.text).toBe(" is");
     expect(view.knobEnabled).toBe(true);
+  });
+
+  it("measures the Context in Tokens once the session starts and after every generated Token", async () => {
+    const meter = new ContextMeter(100);
+    const counts: number[] = [];
+    meter.subscribe((reading) => counts.push(reading.tokenCount));
+    const controller = new GenerationController(skyModel(), new SpyGenerationView(), meter);
+    await controller.showSeed("The sky");
+    await controller.loadModel();
+
+    await controller.generateOneToken();
+
+    expect(counts).toEqual([2, 3]);
   });
 });

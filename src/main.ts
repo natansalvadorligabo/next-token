@@ -1,4 +1,5 @@
 import "./styles.css";
+import { ContextMeter } from "./context-meter/context-meter";
 import { translate } from "./i18n/strings";
 import { DEFAULT_MODEL } from "./model/model-list";
 import { WorkerModel } from "./model/worker-model";
@@ -7,6 +8,7 @@ import { LocalStoragePreferenceStore } from "./preferences/preference-store";
 import { currentTheme, toggleTheme, type Theme } from "./preferences/theme";
 import { defaultSeedText } from "./seeds/seed-texts";
 import { mountAppShell, showLanguage, showTheme } from "./ui/app-shell";
+import { mountContextBarView } from "./ui/context-bar-view";
 import { GenerationController } from "./ui/generation-controller";
 import { mountGenerationView } from "./ui/generation-view";
 
@@ -36,7 +38,13 @@ const view = mountGenerationView(generationRoot, {
   text: (key) => translate(language, key),
 });
 const worker = new Worker(new URL("./model/transformers-worker.ts", import.meta.url), { type: "module" });
-const controller = new GenerationController(new WorkerModel(worker, DEFAULT_MODEL), view);
+const contextBarRoot = document.createElement("div");
+generationRoot.before(contextBarRoot);
+const contextBar = mountContextBarView(contextBarRoot, (key) => translate(language, key));
+const contextMeter = new ContextMeter(DEFAULT_MODEL.contextWindow);
+contextMeter.subscribe((reading) => contextBar.showReading(reading));
+contextBar.showReading(contextMeter.reading);
+const controller = new GenerationController(new WorkerModel(worker, DEFAULT_MODEL), view, contextMeter);
 
 showTheme(currentTheme(store, systemTheme()));
 showLanguage(language);

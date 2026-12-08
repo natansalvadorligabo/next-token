@@ -14,6 +14,8 @@ const EN = {
   "knob.generate": "Generate the next token",
   "candidates.title": "Candidates",
   "candidates.empty": "Click the knob at the end of the text to generate one token and see the candidates the model considered.",
+  "contextBar.title": "Context window",
+  "contextBar.tokens": "tokens",
 } as const;
 
 export type StringKey = keyof typeof EN;
@@ -32,6 +34,8 @@ const PT_BR: Dictionary = {
   "knob.generate": "Gerar o próximo token",
   "candidates.title": "Candidatos",
   "candidates.empty": "Clique no botão no fim do texto para gerar um token e ver os candidatos que o modelo considerou.",
+  "contextBar.title": "Janela de context",
+  "contextBar.tokens": "tokens",
 };
 
 export const STRINGS: Record<Language, Dictionary> = { en: EN, "pt-BR": PT_BR };
