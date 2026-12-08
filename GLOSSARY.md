@@ -21,5 +21,17 @@ A Token the model considered at a Generation step, shown with its probability.
 _Avoid_: Option, suggestion, prediction
 
 **Attention**:
-How much each Token already in the Context weighs on the choice of the next Token.
+The model's internal mechanism for weighing every Token in the Context when picking the next one. Not shown directly; approximated by Influence.
 _Avoid_: Focus, importance, weight
+
+**Influence**:
+How much the probability of a chosen Token drops when one earlier Token is removed from the Context. It is the app's visible stand-in for Attention.
+_Avoid_: Attention (when meaning this measurement), relevance, saliency
+
+**Noise**:
+Text added to the Context that has nothing to do with the task, used to show Influence spreading thin.
+_Avoid_: Filler, junk, distraction
+
+**Forced token**:
+A Candidate the user picks in place of the model's own choice, sending the text down a different path.
+_Avoid_: Override, branch, edit
