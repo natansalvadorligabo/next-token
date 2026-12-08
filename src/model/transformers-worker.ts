@@ -75,7 +75,9 @@ function handle(request: WorkerRequest): Promise<unknown> {
     case "token-texts":
       return Promise.resolve(request.ids.map((id) => tokenText(id)));
     case "next-token-logits":
-      return nextTokenLogits(request.context);
+      return request.priority === "background"
+        ? logitsWithoutCache(request.context)
+        : nextTokenLogits(request.context);
   }
 }
 
@@ -173,23 +175,58 @@ function extendsCache(ids: readonly TokenId[]): boolean {
   return cachedIds.length <= ids.length && cachedIds.every((id, i) => ids[i] === id);
 }
 
-/** One forward pass over `newIds`, extending the KV cache. */
+/** One forward pass over `newIds`, extending the generation's KV cache. */
 async function read(newIds: readonly TokenId[]): Promise<void> {
-  const total = cachedIds.length + newIds.length;
+  const pass = await forward(newIds, cachedIds.length, cache);
+  if (cache) cache.update(pass.entries); // Disposes the replaced GPU tensors.
+  else cache = new DynamicCache(pass.entries);
+  cachedIds = [...cachedIds, ...newIds];
+  lastLogits = pass.logits;
+}
+
+/**
+ * Logits for a Context read from scratch into a throwaway cache (an Influence occlusion,
+ * #12). The generation's KV cache is left as it was, so the next generation step stays a
+ * single-Token pass instead of rereading the whole Context.
+ */
+async function logitsWithoutCache(context: readonly TokenId[]): Promise<Float32Array> {
+  const ids = [...loadedModel().prefix, ...context];
+  if (ids.length === 0) throw new Error("expected a Context of at least one Token, got none");
+  let scratch: DynamicCache | undefined;
+  let logits: Float32Array | undefined;
+  try {
+    for (let start = 0; start < ids.length; start += PREFILL_CHUNK) {
+      const pass = await forward(ids.slice(start, start + PREFILL_CHUNK), start, scratch);
+      if (scratch) scratch.update(pass.entries);
+      else scratch = new DynamicCache(pass.entries);
+      logits = pass.logits;
+    }
+  } finally {
+    await scratch?.dispose();
+  }
+  if (!logits) throw new Error(`expected logits after reading ${ids.length} Tokens, got none`);
+  return logits;
+}
+
+/** One forward pass over `newIds` after the `pastLength` Tokens held in `past`. */
+async function forward(
+  newIds: readonly TokenId[],
+  pastLength: number,
+  past: DynamicCache | undefined,
+): Promise<{ entries: Record<string, Tensor>; logits: Float32Array }> {
+  const total = pastLength + newIds.length;
   const outputs: Record<string, Tensor> = await loadedModel().model.forward({
     input_ids: new Tensor("int64", BigInt64Array.from(newIds, BigInt), [1, newIds.length]),
     attention_mask: new Tensor("int64", new BigInt64Array(total).fill(1n), [1, total]),
-    past_key_values: cache,
+    past_key_values: past,
   });
   const entries: Record<string, Tensor> = {};
   for (const [name, tensor] of Object.entries(outputs)) {
     if (name.startsWith("present")) entries[name.replace("present", "past_key_values")] = tensor;
   }
-  if (cache) cache.update(entries); // Disposes the replaced GPU tensors.
-  else cache = new DynamicCache(entries);
-  cachedIds = [...cachedIds, ...newIds];
   // .to("float32") because q4f16 models return fp16 logits.
-  lastLogits = outputs.logits!.slice(null, -1, null).to("float32").data as Float32Array;
+  const logits = outputs.logits!.slice(null, -1, null).to("float32").data as Float32Array;
+  return { entries, logits };
 }
 
 async function clearCache(): Promise<void> {

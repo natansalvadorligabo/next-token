@@ -1,4 +1,4 @@
-import type { LoadProgress, Model, Token, TokenId } from "./model";
+import type { LoadProgress, Model, RequestPriority, Token, TokenId } from "./model";
 import type { ModelEntry } from "./model-list";
 import type { WorkerReply, WorkerRequest } from "./worker-protocol";
 
@@ -60,8 +60,12 @@ export class WorkerModel implements Model {
     return (await this.request({ kind: "token-texts", ids })) as string[];
   }
 
-  async nextTokenLogits(context: readonly TokenId[], signal?: AbortSignal): Promise<Float32Array> {
-    return (await this.request({ kind: "next-token-logits", context }, signal)) as Float32Array;
+  async nextTokenLogits(
+    context: readonly TokenId[],
+    signal?: AbortSignal,
+    priority: RequestPriority = "generation",
+  ): Promise<Float32Array> {
+    return (await this.request({ kind: "next-token-logits", context, priority }, signal)) as Float32Array;
   }
 
   private request(

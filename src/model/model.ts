@@ -13,6 +13,12 @@ export interface Token {
 
 export type Backend = "webgpu" | "wasm";
 
+/**
+ * Who a logits request is for. `generation` requests come first; `background` ones
+ * (Influence) wait for the generation to go idle and leave its KV cache untouched.
+ */
+export type RequestPriority = "generation" | "background";
+
 /** One report while a model loads; `fraction` runs from 0 to 1 within each stage. */
 export type LoadProgress =
   | { readonly stage: "downloading"; readonly fraction: number }
@@ -45,9 +51,9 @@ export interface Model {
   /**
    * The raw next-token logits over the whole vocabulary for any sequence of Token ids.
    * Logits rather than probabilities, so callers can re-weight them (temperature).
-   * Index i is the logit of Token id i.
+   * Index i is the logit of Token id i. `priority` defaults to `generation`.
    *
    * @example const logits = await model.nextTokenLogits(context.map((token) => token.id), signal);
    */
-  nextTokenLogits(context: readonly TokenId[], signal?: AbortSignal): Promise<Float32Array>;
+  nextTokenLogits(context: readonly TokenId[], signal?: AbortSignal, priority?: RequestPriority): Promise<Float32Array>;
 }
