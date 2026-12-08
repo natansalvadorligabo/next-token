@@ -88,4 +88,28 @@ describe("GenerationController", () => {
 
     expect(counts).toEqual([2, 3]);
   });
+
+  it("samples at the temperature the visitor chose, even before the model was ready", async () => {
+    const view = new SpyGenerationView();
+    const controller = new GenerationController(skyModel(), view, undefined, { random: () => 0.9 });
+    controller.changeTemperature(1);
+    await controller.showSeed("The sky");
+    await controller.loadModel();
+
+    await controller.generateOneToken();
+
+    expect(view.candidates?.chosen.token.text).toBe(" was"); // 0.9 lands past " is" (0.8).
+  });
+
+  it("at temperature 0, always generates the top Candidate", async () => {
+    const view = new SpyGenerationView();
+    const controller = new GenerationController(skyModel(), view, undefined, { random: () => 0.9 });
+    await controller.showSeed("The sky");
+    await controller.loadModel();
+
+    controller.changeTemperature(0);
+    await controller.generateOneToken();
+
+    expect(view.candidates?.chosen.token.text).toBe(" is");
+  });
 });

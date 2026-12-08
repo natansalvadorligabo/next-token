@@ -1,5 +1,5 @@
 import type { ContextMeter } from "../context-meter/context-meter";
-import { GenerationSession } from "../generation/generation-session";
+import { GenerationSession, type GenerationOptions } from "../generation/generation-session";
 import type { Model } from "../model/model";
 import type { ContextPiece, GenerationView } from "./generation-view";
 
@@ -17,13 +17,18 @@ export class GenerationController {
   private seedText = "";
   private ready = false;
   private generating = false;
+  private options: GenerationOptions;
 
   constructor(
     private readonly model: Model,
     private readonly view: GenerationView,
     /** Measured with the Context's size in Tokens whenever it changes. */
     private readonly meter?: ContextMeter,
-  ) {}
+    /** Temperature and random source for every session this controller starts. */
+    options: GenerationOptions = {},
+  ) {
+    this.options = options;
+  }
 
   /** Downloads and warms up the model, then starts a session on the current seed text. */
   async loadModel(): Promise<void> {
@@ -50,8 +55,18 @@ export class GenerationController {
     await this.session.generate(1);
   }
 
+  /**
+   * Sets the temperature for the following Generation steps, in this session and any later one.
+   *
+   * @example temperatureSlider.oninput = () => controller.changeTemperature(slider.valueAsNumber);
+   */
+  changeTemperature(temperature: number): void {
+    this.session?.changeTemperature(temperature);
+    this.options = { ...this.options, temperature };
+  }
+
   private async startSession(): Promise<void> {
-    const session = await GenerationSession.start(this.model, this.seedText);
+    const session = await GenerationSession.start(this.model, this.seedText, this.options);
     this.session = session;
     session.subscribe((event) => {
       if (event.type === "started") this.setGenerating(true);
