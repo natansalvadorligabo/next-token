@@ -30,6 +30,8 @@ const EN = {
   "temperature.title": "Temperature",
   "temperature.mostLikely": "Always the most likely",
   "temperature.creative": "Creative",
+  "sound.mute": "Mute sound",
+  "sound.unmute": "Turn sound on",
 } as const;
 
 export type StringKey = keyof typeof EN;
@@ -64,6 +66,8 @@ const PT_BR: Dictionary = {
   "temperature.title": "Temperatura",
   "temperature.mostLikely": "Sempre o mais provável",
   "temperature.creative": "Criativo",
+  "sound.mute": "Silenciar o som",
+  "sound.unmute": "Ativar o som",
 };
 
 export const STRINGS: Record<Language, Dictionary> = { en: EN, "pt-BR": PT_BR };

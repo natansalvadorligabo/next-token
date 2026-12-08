@@ -8,10 +8,14 @@ import { chooseLanguage, currentLanguage, type Language } from "./preferences/la
 import { LocalStoragePreferenceStore } from "./preferences/preference-store";
 import { currentTheme, toggleTheme, type Theme } from "./preferences/theme";
 import { seedChoiceText, seedTexts, type SeedChoice } from "./seeds/seed-texts";
+import { isSoundMuted, toggleMute } from "./sound/mute-preference";
+import { SoundCues } from "./sound/sound-cues";
+import { resumeOnFirstGesture, WebAudioSynth } from "./sound/web-audio-synth";
 import { mountAppShell, showLanguage, showTheme } from "./ui/app-shell";
 import { mountContextBarView } from "./ui/context-bar-view";
 import { GenerationController } from "./ui/generation-controller";
 import { mountGenerationView } from "./ui/generation-view";
+import { mountMuteToggle } from "./ui/mute-toggle";
 import { mountSeedPicker } from "./ui/seed-picker";
 import { DEFAULT_TEMPERATURE, mountTemperatureControl } from "./ui/temperature-control";
 
@@ -84,6 +88,25 @@ mountTemperatureControl(temperatureRoot, {
   onChange: (temperature) => controller.changeTemperature(temperature),
   text: (key) => translate(language, key),
 });
+
+// Sound: cues decide what to play, the synth plays it once a gesture has unlocked audio.
+const audioContext = new AudioContext();
+resumeOnFirstGesture(audioContext, window);
+const soundCues = new SoundCues(new WebAudioSynth(audioContext), { muted: isSoundMuted(store) });
+controller.subscribe((event) => soundCues.hearGeneration(event));
+knob.subscribe((event) => soundCues.hearKnob(event));
+contextMeter.subscribe((reading) => soundCues.hearMeter(reading));
+const themeToggle = root.querySelector("#theme-toggle");
+if (!themeToggle) throw new Error('expected an element with id "theme-toggle" in the app shell, found none');
+const muteToggle = mountMuteToggle(themeToggle, {
+  onToggle: () => {
+    const muted = toggleMute(store);
+    soundCues.changeMuted(muted);
+    muteToggle.showMuted(muted);
+  },
+  text: (key) => translate(language, key),
+});
+muteToggle.showMuted(isSoundMuted(store));
 
 showTheme(currentTheme(store, systemTheme()));
 showLanguage(language);
