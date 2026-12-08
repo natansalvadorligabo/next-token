@@ -83,6 +83,19 @@ export function seedText(language: Language, id: string): string {
   return seed.text;
 }
 
+/** What the Context starts from: one of the ready seed texts, or text the visitor wrote. */
+export type SeedChoice = { readonly kind: "ready"; readonly id: string } | { readonly kind: "own"; readonly text: string };
+
+/**
+ * The text of a seed choice in the given language: a ready seed follows the language,
+ * the visitor's own text stays as written.
+ *
+ * @example seedChoiceText({ kind: "ready", id: "recipe" }, "pt-BR") // "Para fazer um molho ..."
+ */
+export function seedChoiceText(choice: SeedChoice, language: Language): string {
+  return choice.kind === "ready" ? seedText(language, choice.id) : choice.text;
+}
+
 /**
  * The seed text the page opens with, in the visitor's language.
  *

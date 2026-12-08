@@ -7,17 +7,19 @@ import { WorkerModel } from "./model/worker-model";
 import { chooseLanguage, currentLanguage, type Language } from "./preferences/language";
 import { LocalStoragePreferenceStore } from "./preferences/preference-store";
 import { currentTheme, toggleTheme, type Theme } from "./preferences/theme";
-import { defaultSeedText } from "./seeds/seed-texts";
+import { seedChoiceText, seedTexts, type SeedChoice } from "./seeds/seed-texts";
 import { mountAppShell, showLanguage, showTheme } from "./ui/app-shell";
 import { mountContextBarView } from "./ui/context-bar-view";
 import { GenerationController } from "./ui/generation-controller";
 import { mountGenerationView } from "./ui/generation-view";
+import { mountSeedPicker } from "./ui/seed-picker";
 import { DEFAULT_TEMPERATURE, mountTemperatureControl } from "./ui/temperature-control";
 
 const store = new LocalStoragePreferenceStore(window.localStorage);
 const systemDarkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 const systemTheme = (): Theme => (systemDarkQuery.matches ? "dark" : "light");
 let language: Language = currentLanguage(store, navigator.languages);
+let seedChoice: SeedChoice = { kind: "ready", id: seedTexts(language)[0]?.id ?? "" };
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw new Error('expected an element with id "app" in index.html, found none');
@@ -27,8 +29,8 @@ mountAppShell(root, {
   onChooseLanguage: (chosen) => {
     language = chosen;
     chooseLanguage(store, chosen);
+    showSeed();
     showLanguage(chosen);
-    void controller.showSeed(defaultSeedText(chosen));
   },
 });
 
@@ -41,6 +43,23 @@ knob.subscribe((event) => {
   if (event.type === "release") void controller.generateTokens(event.count);
   if (event.type === "stop") controller.stopGeneration();
 });
+
+const seedRoot = document.createElement("div");
+generationRoot.before(seedRoot);
+const seedPicker = mountSeedPicker(seedRoot, {
+  onChooseSeed: (choice) => {
+    seedChoice = choice;
+    showSeed();
+  },
+});
+
+/** Shows the chosen seed text in the current language and starts the Context over from it. */
+function showSeed(): void {
+  const text = seedChoiceText(seedChoice, language);
+  seedPicker.showSeeds(seedTexts(language), seedChoice, text);
+  void controller.showSeed(text);
+}
+
 const view = mountGenerationView(generationRoot, { knob, text: (key) => translate(language, key) });
 const worker = new Worker(new URL("./model/transformers-worker.ts", import.meta.url), { type: "module" });
 const contextBarRoot = document.createElement("div");
@@ -68,5 +87,5 @@ showLanguage(language);
 systemDarkQuery.addEventListener("change", () => showTheme(currentTheme(store, systemTheme())));
 
 // The model starts downloading as soon as the page opens, so the first click responds at once.
-void controller.showSeed(defaultSeedText(language));
+showSeed();
 void controller.loadModel();

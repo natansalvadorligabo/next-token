@@ -219,4 +219,16 @@ describe("GenerationController", () => {
     expect(view.candidates).toBeUndefined();
     expect(view.generatingStates.at(-1)).toBe(false);
   });
+
+  it("keeps the knob disabled while the seed text is empty, since the model needs a Context", async () => {
+    const view = new SpyGenerationView();
+    const controller = new GenerationController(skyModel(), view);
+    await controller.showSeed("The sky");
+    await controller.loadModel();
+
+    await controller.showSeed("");
+
+    expect(view.context).toEqual([]);
+    expect(view.knobEnabled).toBe(false);
+  });
 });

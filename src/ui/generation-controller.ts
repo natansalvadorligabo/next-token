@@ -70,7 +70,7 @@ export class GenerationController {
    * @example await controller.generateTokens(12);
    */
   async generateTokens(count: number): Promise<void> {
-    if (!this.session || this.generating) return;
+    if (!this.session || this.generating || !this.hasContext()) return;
     this.stopController = new AbortController();
     await this.session.generate(count, this.stopController.signal);
     await this.seedRestart;
@@ -101,7 +101,12 @@ export class GenerationController {
       if (event.type === "finished" || event.type === "stopped") this.endGeneration(seedText);
     });
     this.showSession(session, seedText);
-    this.view.enableKnob(true);
+    this.view.enableKnob(this.hasContext());
+  }
+
+  /** The model needs at least one Token of Context to choose the next one. */
+  private hasContext(): boolean {
+    return (this.session?.context.length ?? 0) > 0;
   }
 
   private endGeneration(sessionSeedText: string): void {

@@ -43,7 +43,8 @@ const VIEW_HTML = `
     <p id="model-notice" class="mt-2 hidden text-sm text-muted-foreground"></p>
   </section>
   <section class="mb-6 rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
-    <h2 class="mb-3 text-sm font-medium text-muted-foreground" data-i18n="context.title"></h2>
+    <h2 class="mb-1 text-sm font-medium text-muted-foreground" data-i18n="context.title"></h2>
+    <p class="mb-3 text-sm text-muted-foreground" data-i18n="context.hint"></p>
     <p class="text-2xl leading-relaxed sm:text-3xl">
       <span id="context" class="whitespace-pre-wrap"></span>
       <span class="relative ml-1 inline-block translate-y-1 align-baseline">
@@ -125,10 +126,13 @@ function showLoadProgress(
   }
 }
 
+// Each Token gets a faint outline, so the visitor sees the model reads word fragments.
+const TOKEN_CLASS = "rounded-sm shadow-[inset_0_0_0_1px_var(--color-border)]";
+
 function contextSpan(piece: ContextPiece): HTMLSpanElement {
   const span = document.createElement("span");
   span.textContent = piece.text;
-  if (piece.generated) span.className = "rounded-sm bg-accent text-accent-foreground";
+  span.className = piece.generated ? `${TOKEN_CLASS} bg-accent text-accent-foreground` : TOKEN_CLASS;
   return span;
 }
 

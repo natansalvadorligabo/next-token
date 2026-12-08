@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LANGUAGES } from "../preferences/language";
-import { defaultSeedText, seedText, seedTexts } from "./seed-texts";
+import { defaultSeedText, seedChoiceText, seedText, seedTexts, type SeedChoice } from "./seed-texts";
 
 describe("default seed text", () => {
   it("is written in the visitor's language", () => {
@@ -46,5 +46,20 @@ describe("seed texts", () => {
 
   it("rejects an unknown seed id, naming it", () => {
     expect(() => seedText("en", "nope")).toThrow(/"nope"/);
+  });
+});
+
+describe("seed choice", () => {
+  it("a ready seed follows the language, so switching language switches its text", () => {
+    const lighthouse: SeedChoice = { kind: "ready", id: "lighthouse" };
+
+    expect(seedChoiceText(lighthouse, "en")).toMatch(/lighthouse keeper/);
+    expect(seedChoiceText(lighthouse, "pt-BR")).toMatch(/velho faroleiro/);
+  });
+
+  it("the visitor's own text stays as written in every language", () => {
+    const own: SeedChoice = { kind: "own", text: "Once upon a time" };
+
+    expect(seedChoiceText(own, "pt-BR")).toBe("Once upon a time");
   });
 });
