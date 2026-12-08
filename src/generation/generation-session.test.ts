@@ -219,6 +219,17 @@ describe("GenerationSession Noise", () => {
     expect(session.steps[0]!.chosen.probability).toBeCloseTo(0.9);
   });
 
+  it("forcing a Candidate with Noise present replaces the generated Token and keeps the Noise", async () => {
+    const session = await GenerationSession.start(distractibleModel(), "The sky", { temperature: 1, random: () => 0 });
+    await session.addNoise(" Cats purr.");
+    await session.generate(1);
+
+    await session.forceCandidate(0, session.steps[0]!.candidates[1]!);
+
+    expect(contextText(session).startsWith(" Cats purr.The sky was")).toBe(true);
+    expect(session.noiseBlocks).toHaveLength(1);
+  });
+
   it("refuses to remove a Noise block it doesn't have", async () => {
     const session = await GenerationSession.start(distractibleModel(), "The sky");
 
