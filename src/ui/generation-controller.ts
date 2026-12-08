@@ -18,6 +18,7 @@ export class GenerationController {
   private ready = false;
   private generating = false;
   private options: GenerationOptions;
+  private stopController: AbortController | undefined;
 
   constructor(
     private readonly model: Model,
@@ -51,8 +52,24 @@ export class GenerationController {
 
   /** One knob click: one Generation step. */
   async generateOneToken(): Promise<void> {
+    await this.generateTokens(1);
+  }
+
+  /**
+   * One knob drag: `count` Generation steps, each Token shown as it arrives.
+   * Does nothing before the model is ready or while a generation is running.
+   *
+   * @example await controller.generateTokens(12);
+   */
+  async generateTokens(count: number): Promise<void> {
     if (!this.session || this.generating) return;
-    await this.session.generate(1);
+    this.stopController = new AbortController();
+    await this.session.generate(count, this.stopController.signal);
+  }
+
+  /** Stops a running generation after its current step; the Tokens so far stay in the Context. */
+  stopGeneration(): void {
+    this.stopController?.abort();
   }
 
   /**
@@ -79,7 +96,8 @@ export class GenerationController {
 
   private setGenerating(generating: boolean): void {
     this.generating = generating;
-    this.view.enableKnob(!generating);
+    // The knob stays enabled while generating, since pressing it then stops the generation.
+    this.view.showGenerating(generating);
   }
 
   private showSession(session: GenerationSession): void {

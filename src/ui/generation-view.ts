@@ -20,8 +20,10 @@ export interface GenerationView {
   showLoadFailed(): void;
   showContext(pieces: readonly ContextPiece[]): void;
   showCandidates(step: GenerationStep | undefined): void;
-  /** The knob works only when the model is ready and not already generating. */
+  /** The knob works only once the model is ready. */
   enableKnob(enabled: boolean): void;
+  /** Whether Tokens are being generated; while they are, the knob stops the generation. */
+  showGenerating(generating: boolean): void;
 }
 
 // Text comes from translations (data-i18n, filled by showLanguage) or from the model via

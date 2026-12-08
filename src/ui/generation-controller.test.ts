@@ -10,6 +10,10 @@ import type { ContextPiece, GenerationView } from "./generation-view";
 class SpyGenerationView implements GenerationView {
   progress: LoadProgress[] = [];
   context: readonly ContextPiece[] = [];
+  contextUpdates: (readonly ContextPiece[])[] = [];
+  generatingStates: boolean[] = [];
+  /** Lets a test act at the moment a Token appears, e.g. press stop. */
+  onContextShown: (pieces: readonly ContextPiece[]) => void = () => {};
   candidates: GenerationStep | undefined;
   knobEnabled = false;
   loadFailed = false;
@@ -22,6 +26,11 @@ class SpyGenerationView implements GenerationView {
   }
   showContext(pieces: readonly ContextPiece[]): void {
     this.context = pieces;
+    this.contextUpdates.push(pieces);
+    this.onContextShown(pieces);
+  }
+  showGenerating(generating: boolean): void {
+    this.generatingStates.push(generating);
   }
   showCandidates(step: GenerationStep | undefined): void {
     this.candidates = step;
@@ -111,5 +120,57 @@ describe("GenerationController", () => {
     await controller.generateOneToken();
 
     expect(view.candidates?.chosen.token.text).toBe(" is");
+  });
+
+  it("a drag to N Tokens runs N Generation steps, showing each Token as it arrives", async () => {
+    const view = new SpyGenerationView();
+    const controller = new GenerationController(skyModel(), view);
+    await controller.showSeed("The sky");
+    await controller.loadModel();
+
+    await controller.generateTokens(4);
+
+    expect(view.context.filter((piece) => piece.generated)).toHaveLength(4);
+    expect(view.contextUpdates.map((pieces) => pieces.length)).toEqual([1, 1, 2, 3, 4, 5]);
+  });
+
+  it("shows the knob generating while Tokens are produced, and idle after", async () => {
+    const view = new SpyGenerationView();
+    const controller = new GenerationController(skyModel(), view);
+    await controller.showSeed("The sky");
+    await controller.loadModel();
+
+    await controller.generateTokens(3);
+
+    expect(view.generatingStates).toEqual([true, false]);
+  });
+
+  it("stopping aborts cleanly, keeping the Tokens produced so far", async () => {
+    const view = new SpyGenerationView();
+    const controller = new GenerationController(skyModel(), view);
+    await controller.showSeed("The sky");
+    await controller.loadModel();
+    view.onContextShown = (pieces): void => {
+      if (pieces.filter((piece) => piece.generated).length === 2) controller.stopGeneration();
+    };
+
+    await controller.generateTokens(10);
+
+    expect(view.context.filter((piece) => piece.generated)).toHaveLength(2);
+    expect(view.generatingStates).toEqual([true, false]);
+  });
+
+  it("can generate again after a stop", async () => {
+    const view = new SpyGenerationView();
+    const controller = new GenerationController(skyModel(), view);
+    await controller.showSeed("The sky");
+    await controller.loadModel();
+    view.onContextShown = (): void => controller.stopGeneration();
+    await controller.generateTokens(10);
+    view.onContextShown = (): void => {};
+
+    await controller.generateTokens(2);
+
+    expect(view.context.filter((piece) => piece.generated)).toHaveLength(3);
   });
 });
