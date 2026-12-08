@@ -11,6 +11,7 @@ import { mountAppShell, showLanguage, showTheme } from "./ui/app-shell";
 import { mountContextBarView } from "./ui/context-bar-view";
 import { GenerationController } from "./ui/generation-controller";
 import { mountGenerationView } from "./ui/generation-view";
+import { DEFAULT_TEMPERATURE, mountTemperatureControl } from "./ui/temperature-control";
 
 const store = new LocalStoragePreferenceStore(window.localStorage);
 const systemDarkQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -44,7 +45,17 @@ const contextBar = mountContextBarView(contextBarRoot, (key) => translate(langua
 const contextMeter = new ContextMeter(DEFAULT_MODEL.contextWindow);
 contextMeter.subscribe((reading) => contextBar.showReading(reading));
 contextBar.showReading(contextMeter.reading);
-const controller = new GenerationController(new WorkerModel(worker, DEFAULT_MODEL), view, contextMeter);
+const controller = new GenerationController(new WorkerModel(worker, DEFAULT_MODEL), view, contextMeter, {
+  temperature: DEFAULT_TEMPERATURE,
+});
+
+// Its own container after the generation view, so the slider sits next to the Candidates.
+const temperatureRoot = document.createElement("div");
+generationRoot.after(temperatureRoot);
+mountTemperatureControl(temperatureRoot, {
+  onChange: (temperature) => controller.changeTemperature(temperature),
+  text: (key) => translate(language, key),
+});
 
 showTheme(currentTheme(store, systemTheme()));
 showLanguage(language);

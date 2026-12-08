@@ -16,6 +16,9 @@ const EN = {
   "candidates.empty": "Click the knob at the end of the text to generate one token and see the candidates the model considered.",
   "contextBar.title": "Context window",
   "contextBar.tokens": "tokens",
+  "temperature.title": "Temperature",
+  "temperature.mostLikely": "Always the most likely",
+  "temperature.creative": "Creative",
 } as const;
 
 export type StringKey = keyof typeof EN;
@@ -36,6 +39,9 @@ const PT_BR: Dictionary = {
   "candidates.empty": "Clique no botão no fim do texto para gerar um token e ver os candidatos que o modelo considerou.",
   "contextBar.title": "Janela de context",
   "contextBar.tokens": "tokens",
+  "temperature.title": "Temperatura",
+  "temperature.mostLikely": "Sempre o mais provável",
+  "temperature.creative": "Criativo",
 };
 
 export const STRINGS: Record<Language, Dictionary> = { en: EN, "pt-BR": PT_BR };
