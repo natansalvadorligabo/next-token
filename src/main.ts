@@ -2,6 +2,7 @@ import "./styles.css";
 import { ContextMeter } from "./context-meter/context-meter";
 import { translate } from "./i18n/strings";
 import { KnobGesture } from "./knob/knob-gesture";
+import { noiseText } from "./noise/noise-texts";
 import { DEFAULT_MODEL } from "./model/model-list";
 import { WorkerModel } from "./model/worker-model";
 import { chooseLanguage, currentLanguage, type Language } from "./preferences/language";
@@ -16,6 +17,7 @@ import { mountContextBarView } from "./ui/context-bar-view";
 import { GenerationController } from "./ui/generation-controller";
 import { mountGenerationView } from "./ui/generation-view";
 import { mountMuteToggle } from "./ui/mute-toggle";
+import { mountNoiseButton } from "./ui/noise-view";
 import { mountSeedPicker } from "./ui/seed-picker";
 import { DEFAULT_TEMPERATURE, mountTemperatureControl } from "./ui/temperature-control";
 
@@ -69,6 +71,7 @@ const view = mountGenerationView(generationRoot, {
   text: (key) => translate(language, key),
   onSelectStep: (stepIndex) => controller.selectStep(stepIndex),
   onForceCandidate: (candidate) => void controller.forceCandidate(candidate),
+  onRemoveNoise: (id) => controller.removeNoise(id),
 });
 const worker = new Worker(new URL("./model/transformers-worker.ts", import.meta.url), { type: "module" });
 const contextBarRoot = document.createElement("div");
@@ -79,6 +82,14 @@ contextMeter.subscribe((reading) => contextBar.showReading(reading));
 contextBar.showReading(contextMeter.reading);
 const controller = new GenerationController(new WorkerModel(worker, DEFAULT_MODEL), view, contextMeter, {
   temperature: DEFAULT_TEMPERATURE,
+});
+
+// Next to the context bar, which is what the Noise fills.
+const noiseRoot = document.createElement("div");
+generationRoot.before(noiseRoot);
+mountNoiseButton(noiseRoot, {
+  onAddNoise: () => void controller.addNoise(noiseText(language, seedChoice, controller.noiseBlockCount)),
+  text: (key) => translate(language, key),
 });
 
 // Its own container after the generation view, so the slider sits next to the Candidates.

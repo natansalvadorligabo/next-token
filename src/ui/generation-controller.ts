@@ -66,6 +66,7 @@ export class GenerationController {
   async showSeed(seedText: string): Promise<void> {
     this.seedText = seedText;
     this.view.showContext([{ text: seedText, generated: false }]);
+    this.view.showNoiseBlocks([]); // A new seed starts the Context over, without Noise.
     if (this.generating) this.stopGeneration();
     else if (this.ready) await this.startSession();
   }
@@ -161,6 +162,31 @@ export class GenerationController {
     this.session?.subscribe(listener);
   }
 
+  /** How many Noise blocks the Context holds now. */
+  get noiseBlockCount(): number {
+    return this.session?.noiseBlocks.length ?? 0;
+  }
+
+  /**
+   * Adds a Noise block to the Context; the context bar and the following Generation steps
+   * take it in. Does nothing before the model is ready.
+   *
+   * @example await controller.addNoise(noiseText(language, seedChoice, controller.noiseBlockCount));
+   */
+  async addNoise(text: string): Promise<void> {
+    const session = this.session;
+    if (!session) return;
+    await session.addNoise(text);
+    if (session === this.session) this.showSession(session, this.seedText);
+  }
+
+  /** Takes one Noise block out of the Context. */
+  removeNoise(id: number): void {
+    if (!this.session) return;
+    this.session.removeNoise(id);
+    this.showSession(this.session, this.seedText);
+  }
+
   private async startSession(): Promise<void> {
     const seedText = this.seedText;
     const session = await GenerationSession.start(this.model, seedText, this.options);
@@ -194,6 +220,9 @@ export class GenerationController {
   }
 
   private showSession(session: GenerationSession, seedText: string): void {
+    this.view.showNoiseBlocks(
+      session.noiseBlocks.map((block) => ({ id: block.id, tokenCount: block.tokens.length })),
+    );
     this.view.showContext(contextPieces(session, seedText));
     const selected = this.selectedStep;
     this.view.showCandidates(selected === undefined ? undefined : session.steps[selected]);
@@ -202,9 +231,11 @@ export class GenerationController {
   }
 }
 
+/** The seed and generated text; Noise blocks are shown apart, as one block each. */
 function contextPieces(session: GenerationSession, seedText: string): ContextPiece[] {
-  const seedLength = session.context.length - session.steps.length;
-  const seed = visibleTokens(session.context.slice(0, seedLength), seedText).map((text) => ({ text, generated: false }));
+  const noiseLength = session.noiseBlocks.reduce((total, block) => total + block.tokens.length, 0);
+  const seedTokens = session.context.slice(noiseLength, session.context.length - session.steps.length);
+  const seed = visibleTokens(seedTokens, seedText).map((text) => ({ text, generated: false }));
   const generated = session.steps.map((step, stepIndex) => ({
     text: step.chosen.token.text,
     generated: true,

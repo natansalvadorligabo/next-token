@@ -4,7 +4,7 @@ import { ContextMeter } from "../context-meter/context-meter";
 import { FakeModel } from "../model/fake-model";
 import type { LoadProgress } from "../model/model";
 import { GenerationController } from "./generation-controller";
-import type { ContextPiece, GenerationView } from "./generation-view";
+import type { ContextPiece, GenerationView, NoiseBlockPiece } from "./generation-view";
 
 /** Records what the controller asked the page to show. */
 class SpyGenerationView implements GenerationView {
@@ -41,6 +41,10 @@ class SpyGenerationView implements GenerationView {
   }
   enableKnob(enabled: boolean): void {
     this.knobEnabled = enabled;
+  }
+  noiseBlocks: readonly NoiseBlockPiece[] = [];
+  showNoiseBlocks(blocks: readonly NoiseBlockPiece[]): void {
+    this.noiseBlocks = blocks;
   }
 }
 
@@ -379,5 +383,63 @@ describe("GenerationController step selection and Forced tokens", () => {
     await controller.generateTokens(1);
 
     expect(view.selectedStep).toBe(2);
+  });
+});
+
+describe("GenerationController Noise", () => {
+  async function readyController(view: SpyGenerationView, meter?: ContextMeter): Promise<GenerationController> {
+    const controller = new GenerationController(skyModel(), view, meter);
+    await controller.showSeed("The sky");
+    await controller.loadModel();
+    return controller;
+  }
+
+  it("shows an added Noise block as one marked block with its Token count, ahead of the seed", async () => {
+    const view = new SpyGenerationView();
+    const controller = await readyController(view);
+
+    await controller.addNoise(" was is was");
+    await controller.generateOneToken();
+
+    expect(view.noiseBlocks).toEqual([{ id: expect.any(Number), tokenCount: 3 }]);
+    expect(view.context).toEqual([
+      { text: "The", generated: false },
+      { text: " sky", generated: false },
+      { text: " is", generated: true, stepIndex: 0, forced: false },
+    ]);
+  });
+
+  it("counts Noise in the context bar, and stops counting it once removed", async () => {
+    const meter = new ContextMeter(100);
+    const counts: number[] = [];
+    meter.subscribe((reading) => counts.push(reading.tokenCount));
+    const view = new SpyGenerationView();
+    const controller = await readyController(view, meter);
+
+    await controller.addNoise(" was is was");
+    controller.removeNoise(view.noiseBlocks[0]!.id);
+
+    expect(counts).toEqual([2, 5, 2]);
+    expect(view.noiseBlocks).toEqual([]);
+  });
+
+  it("counts the Noise blocks in the Context, for choosing the next block's text", async () => {
+    const controller = await readyController(new SpyGenerationView());
+
+    await controller.addNoise(" is");
+    await controller.addNoise(" was");
+
+    expect(controller.noiseBlockCount).toBe(2);
+  });
+
+  it("drops the Noise when a new seed text starts the Context over", async () => {
+    const view = new SpyGenerationView();
+    const controller = await readyController(view);
+    await controller.addNoise(" was is was");
+
+    await controller.showSeed("The");
+
+    expect(view.noiseBlocks).toEqual([]);
+    expect(controller.noiseBlockCount).toBe(0);
   });
 });

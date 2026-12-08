@@ -32,6 +32,11 @@ const EN = {
   "temperature.creative": "Creative",
   "sound.mute": "Mute sound",
   "sound.unmute": "Turn sound on",
+  "noise.add": "Add Noise",
+  "noise.hint": "Adds ~1,000 tokens of unrelated text before the seed, to see how a noisy context changes the model's choices.",
+  "noise.block": "Noise",
+  "noise.tokens": "tokens",
+  "noise.remove": "Remove this Noise block",
 } as const;
 
 export type StringKey = keyof typeof EN;
@@ -68,6 +73,11 @@ const PT_BR: Dictionary = {
   "temperature.creative": "Criativo",
   "sound.mute": "Silenciar o som",
   "sound.unmute": "Ativar o som",
+  "noise.add": "Adicionar ruído",
+  "noise.hint": "Adiciona ~1.000 tokens de texto sem relação antes do texto inicial, para ver como um context ruidoso muda as escolhas do modelo.",
+  "noise.block": "Ruído",
+  "noise.tokens": "tokens",
+  "noise.remove": "Remover este bloco de ruído",
 };
 
 export const STRINGS: Record<Language, Dictionary> = { en: EN, "pt-BR": PT_BR };

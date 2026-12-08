@@ -3,6 +3,9 @@ import type { StringKey } from "../i18n/strings";
 import type { KnobGesture } from "../knob/knob-gesture";
 import type { LoadProgress } from "../model/model";
 import { bindKnob } from "./knob-view";
+import { noiseBlockElement, type NoiseBlockPiece } from "./noise-view";
+
+export type { NoiseBlockPiece } from "./noise-view";
 
 /** A run of Context text, marked as generated or not. */
 export interface ContextPiece {
@@ -23,6 +26,8 @@ export interface GenerationActions {
   onSelectStep: (stepIndex: number) => void;
   /** A click on a Candidate: force it at the selected Generation step. */
   onForceCandidate: (candidate: Candidate) => void;
+  /** The visitor removed a Noise block from the Context. */
+  onRemoveNoise: (id: number) => void;
 }
 
 /** The parts of the page that show the model loading, the Context and the Candidates. */
@@ -30,6 +35,8 @@ export interface GenerationView {
   showLoadProgress(progress: LoadProgress): void;
   showLoadFailed(): void;
   showContext(pieces: readonly ContextPiece[]): void;
+  /** The Noise blocks, shown ahead of the seed as they sit in the Context. */
+  showNoiseBlocks(blocks: readonly NoiseBlockPiece[]): void;
   showCandidates(step: GenerationStep | undefined): void;
   /** Marks the generated Token of the selected Generation step, if any. */
   showSelectedStep(stepIndex: number | undefined): void;
@@ -56,7 +63,7 @@ const VIEW_HTML = `
     <h2 class="mb-1 text-sm font-medium text-muted-foreground" data-i18n="context.title"></h2>
     <p class="mb-3 text-sm text-muted-foreground" data-i18n="context.hint"></p>
     <p class="text-2xl leading-relaxed sm:text-3xl">
-      <span id="context" class="whitespace-pre-wrap"></span>
+      <span id="noise-blocks" class="flex flex-wrap empty:hidden"></span><span id="context" class="whitespace-pre-wrap"></span>
       <span class="relative ml-1 inline-block translate-y-1 align-baseline">
         <button id="knob" type="button" disabled data-state="idle" data-i18n-label="knob.generate"
           class="group inline-flex size-9 cursor-grab items-center justify-center rounded-full border-2 border-primary bg-background transition select-none hover:scale-110 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 data-[state=dragging]:scale-125 data-[state=dragging]:cursor-grabbing data-[state=dragging]:bg-primary/15 data-[state=generating]:animate-pulse data-[state=generating]:cursor-pointer">
@@ -114,6 +121,10 @@ export function mountGenerationView(root: HTMLElement, actions: GenerationAction
       find("#model-percent").textContent = "";
     },
     showContext: (pieces) => find("#context").replaceChildren(...pieces.map((piece) => contextSpan(piece, actions))),
+    showNoiseBlocks: (blocks) =>
+      find("#noise-blocks").replaceChildren(
+        ...blocks.map((block) => noiseBlockElement(block, actions.text, actions.onRemoveNoise)),
+      ),
     showCandidates: (step) => {
       find("#candidates-empty").hidden = step !== undefined;
       const rows = (step?.candidates ?? []).map((candidate) => candidateRow(candidate, step!, actions));
