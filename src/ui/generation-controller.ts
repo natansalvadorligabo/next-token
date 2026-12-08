@@ -2,6 +2,7 @@ import type { ContextMeter } from "../context-meter/context-meter";
 import { GenerationSession, type GenerationOptions } from "../generation/generation-session";
 import type { Model } from "../model/model";
 import type { ContextPiece, GenerationView } from "./generation-view";
+import { visibleTokens } from "./visible-tokens";
 
 /**
  * Connects a Model and a GenerationView: loads the model with visible progress,
@@ -19,6 +20,8 @@ export class GenerationController {
   private generating = false;
   private options: GenerationOptions;
   private stopController: AbortController | undefined;
+  /** A session restart on a seed text edited while generating, awaited by whoever started the generation. */
+  private seedRestart: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly model: Model,
@@ -43,11 +46,16 @@ export class GenerationController {
     await this.startSession();
   }
 
-  /** Replaces the Context with a seed text, starting over (e.g. on a language switch). */
+  /**
+   * Replaces the Context with a seed text, dropping the generated text (a seed picked or
+   * edited, a language switch). A running generation is stopped, and the new seed takes
+   * over once its current step ends.
+   */
   async showSeed(seedText: string): Promise<void> {
     this.seedText = seedText;
     this.view.showContext([{ text: seedText, generated: false }]);
-    if (this.ready && !this.generating) await this.startSession();
+    if (this.generating) this.stopGeneration();
+    else if (this.ready) await this.startSession();
   }
 
   /** One knob click: one Generation step. */
@@ -65,6 +73,7 @@ export class GenerationController {
     if (!this.session || this.generating) return;
     this.stopController = new AbortController();
     await this.session.generate(count, this.stopController.signal);
+    await this.seedRestart;
   }
 
   /** Stops a running generation after its current step; the Tokens so far stay in the Context. */
@@ -83,15 +92,21 @@ export class GenerationController {
   }
 
   private async startSession(): Promise<void> {
-    const session = await GenerationSession.start(this.model, this.seedText, this.options);
+    const seedText = this.seedText;
+    const session = await GenerationSession.start(this.model, seedText, this.options);
     this.session = session;
     session.subscribe((event) => {
       if (event.type === "started") this.setGenerating(true);
-      if (event.type === "finished" || event.type === "stopped") this.setGenerating(false);
-      if (event.type === "step") this.showSession(session);
+      if (event.type === "step") this.showSession(session, seedText);
+      if (event.type === "finished" || event.type === "stopped") this.endGeneration(seedText);
     });
-    this.showSession(session);
+    this.showSession(session, seedText);
     this.view.enableKnob(true);
+  }
+
+  private endGeneration(sessionSeedText: string): void {
+    this.setGenerating(false);
+    if (this.seedText !== sessionSeedText) this.seedRestart = this.startSession();
   }
 
   private setGenerating(generating: boolean): void {
@@ -100,16 +115,16 @@ export class GenerationController {
     this.view.showGenerating(generating);
   }
 
-  private showSession(session: GenerationSession): void {
-    this.view.showContext(contextPieces(session));
+  private showSession(session: GenerationSession, seedText: string): void {
+    this.view.showContext(contextPieces(session, seedText));
     this.view.showCandidates(session.steps.at(-1));
     this.meter?.measure(session.context.length);
   }
 }
 
-function contextPieces(session: GenerationSession): ContextPiece[] {
+function contextPieces(session: GenerationSession, seedText: string): ContextPiece[] {
   const seedLength = session.context.length - session.steps.length;
-  const seed = session.context.slice(0, seedLength).map((token) => token.text).join("");
+  const seed = visibleTokens(session.context.slice(0, seedLength), seedText).map((text) => ({ text, generated: false }));
   const generated = session.steps.map((step) => ({ text: step.chosen.token.text, generated: true }));
-  return [{ text: seed, generated: false }, ...generated];
+  return [...seed, ...generated];
 }

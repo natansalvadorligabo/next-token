@@ -78,7 +78,8 @@ describe("GenerationController", () => {
     await controller.generateOneToken();
 
     expect(view.context).toEqual([
-      { text: "The sky", generated: false },
+      { text: "The", generated: false },
+      { text: " sky", generated: false },
       { text: " is", generated: true },
     ]);
     expect(view.candidates?.chosen.token.text).toBe(" is");
@@ -131,7 +132,7 @@ describe("GenerationController", () => {
     await controller.generateTokens(4);
 
     expect(view.context.filter((piece) => piece.generated)).toHaveLength(4);
-    expect(view.contextUpdates.map((pieces) => pieces.length)).toEqual([1, 1, 2, 3, 4, 5]);
+    expect(view.contextUpdates.map((pieces) => pieces.length)).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
   it("shows the knob generating while Tokens are produced, and idle after", async () => {
@@ -172,5 +173,50 @@ describe("GenerationController", () => {
     await controller.generateTokens(2);
 
     expect(view.context.filter((piece) => piece.generated)).toHaveLength(3);
+  });
+
+  it("once the model is ready, shows the seed text as Tokens", async () => {
+    const view = new SpyGenerationView();
+    const controller = new GenerationController(skyModel(), view);
+    await controller.showSeed("The sky");
+
+    await controller.loadModel();
+
+    expect(view.context).toEqual([
+      { text: "The", generated: false },
+      { text: " sky", generated: false },
+    ]);
+  });
+
+  it("editing the seed text resets the generated text and its Candidates", async () => {
+    const view = new SpyGenerationView();
+    const controller = new GenerationController(skyModel(), view);
+    await controller.showSeed("The sky");
+    await controller.loadModel();
+    await controller.generateOneToken();
+
+    await controller.showSeed("The sky was");
+
+    expect(view.context).toEqual([
+      { text: "The", generated: false },
+      { text: " sky", generated: false },
+      { text: " was", generated: false },
+    ]);
+    expect(view.candidates).toBeUndefined();
+  });
+
+  it("editing the seed text while generating stops the generation and starts over from the new seed", async () => {
+    const view = new SpyGenerationView();
+    const controller = new GenerationController(skyModel(), view);
+    await controller.showSeed("The sky");
+    await controller.loadModel();
+
+    const generation = controller.generateTokens(10);
+    await controller.showSeed("The");
+    await generation;
+
+    expect(view.context).toEqual([{ text: "The", generated: false }]);
+    expect(view.candidates).toBeUndefined();
+    expect(view.generatingStates.at(-1)).toBe(false);
   });
 });
