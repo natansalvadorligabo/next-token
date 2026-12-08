@@ -1,26 +1,49 @@
 import "./styles.css";
-import { chooseLanguage, currentLanguage } from "./preferences/language";
+import { translate } from "./i18n/strings";
+import { DEFAULT_MODEL } from "./model/model-list";
+import { WorkerModel } from "./model/worker-model";
+import { chooseLanguage, currentLanguage, type Language } from "./preferences/language";
 import { LocalStoragePreferenceStore } from "./preferences/preference-store";
 import { currentTheme, toggleTheme, type Theme } from "./preferences/theme";
+import { defaultSeedText } from "./seeds/seed-texts";
 import { mountAppShell, showLanguage, showTheme } from "./ui/app-shell";
+import { GenerationController } from "./ui/generation-controller";
+import { mountGenerationView } from "./ui/generation-view";
 
 const store = new LocalStoragePreferenceStore(window.localStorage);
 const systemDarkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 const systemTheme = (): Theme => (systemDarkQuery.matches ? "dark" : "light");
+let language: Language = currentLanguage(store, navigator.languages);
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw new Error('expected an element with id "app" in index.html, found none');
 
 mountAppShell(root, {
   onToggleTheme: () => showTheme(toggleTheme(store, systemTheme())),
-  onChooseLanguage: (language) => {
-    chooseLanguage(store, language);
-    showLanguage(language);
+  onChooseLanguage: (chosen) => {
+    language = chosen;
+    chooseLanguage(store, chosen);
+    showLanguage(chosen);
+    void controller.showSeed(defaultSeedText(chosen));
   },
 });
 
+const generationRoot = root.querySelector<HTMLElement>("#generation");
+if (!generationRoot) throw new Error('expected an element with id "generation" in the app shell, found none');
+
+const view = mountGenerationView(generationRoot, {
+  onKnobClick: () => void controller.generateOneToken(),
+  text: (key) => translate(language, key),
+});
+const worker = new Worker(new URL("./model/transformers-worker.ts", import.meta.url), { type: "module" });
+const controller = new GenerationController(new WorkerModel(worker, DEFAULT_MODEL), view);
+
 showTheme(currentTheme(store, systemTheme()));
-showLanguage(currentLanguage(store, navigator.languages));
+showLanguage(language);
 
 // Without a remembered choice, keep following the system as it changes.
 systemDarkQuery.addEventListener("change", () => showTheme(currentTheme(store, systemTheme())));
+
+// The model starts downloading as soon as the page opens, so the first click responds at once.
+void controller.showSeed(defaultSeedText(language));
+void controller.loadModel();

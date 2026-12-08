@@ -24,9 +24,7 @@ const SHELL_HTML = `
   </header>
   <main class="mx-auto max-w-5xl px-4 pb-12 sm:px-6">
     <p class="mb-6 text-2xl font-medium tracking-tight sm:text-3xl" data-i18n="app.tagline"></p>
-    <section class="rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
-      <p class="text-muted-foreground" data-i18n="app.placeholder"></p>
-    </section>
+    <div id="generation"></div>
   </main>
 `;
 

@@ -1,0 +1,92 @@
+import type { LoadProgress, Model, Token, TokenId } from "./model";
+import type { ModelEntry } from "./model-list";
+import type { WorkerReply, WorkerRequest } from "./worker-protocol";
+
+/** A request before it is given its id. */
+type WithoutId<R> = R extends WorkerRequest ? Omit<R, "requestId"> : never;
+type RequestBody = WithoutId<WorkerRequest>;
+
+interface PendingRequest {
+  readonly resolve: (value: unknown) => void;
+  readonly reject: (error: Error) => void;
+  readonly onProgress?: (progress: LoadProgress) => void;
+}
+
+/**
+ * The Model port on the page's side: forwards every call to the model worker
+ * (transformers-worker.ts), so the forward passes never block the interface.
+ * Aborting a call settles it at once; the worker's late answer is dropped.
+ *
+ * @example
+ * const worker = new Worker(new URL("./transformers-worker.ts", import.meta.url), { type: "module" });
+ * const model = new WorkerModel(worker, DEFAULT_MODEL);
+ */
+export class WorkerModel implements Model {
+  private nextRequestId = 0;
+  private readonly pending = new Map<number, PendingRequest>();
+
+  constructor(
+    private readonly worker: Worker,
+    private readonly entry: ModelEntry,
+  ) {
+    worker.addEventListener("message", (event: MessageEvent<WorkerReply>) => this.receive(event.data));
+  }
+
+  async *load(signal?: AbortSignal): AsyncIterable<LoadProgress> {
+    const reports: LoadProgress[] = [];
+    let wake = (): void => {};
+    let finished = false;
+    const loaded = this.request({ kind: "load", entry: this.entry }, signal, (progress) => {
+      reports.push(progress);
+      wake();
+    }).finally(() => {
+      finished = true;
+      wake();
+    });
+    loaded.catch(() => {}); // Rethrown below, after the reports already queued.
+    while (!finished || reports.length > 0) {
+      const report = reports.shift();
+      if (report) yield report;
+      else await new Promise<void>((resolve) => (wake = resolve));
+    }
+    await loaded;
+  }
+
+  async tokenize(text: string): Promise<Token[]> {
+    return (await this.request({ kind: "tokenize", text })) as Token[];
+  }
+
+  async tokenTexts(ids: readonly TokenId[]): Promise<string[]> {
+    return (await this.request({ kind: "token-texts", ids })) as string[];
+  }
+
+  async nextTokenLogits(context: readonly TokenId[], signal?: AbortSignal): Promise<Float32Array> {
+    return (await this.request({ kind: "next-token-logits", context }, signal)) as Float32Array;
+  }
+
+  private request(
+    body: RequestBody,
+    signal?: AbortSignal,
+    onProgress?: (progress: LoadProgress) => void,
+  ): Promise<unknown> {
+    signal?.throwIfAborted();
+    const requestId = this.nextRequestId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(requestId, { resolve, reject, onProgress });
+      signal?.addEventListener("abort", () => {
+        this.pending.delete(requestId);
+        reject(signal.reason);
+      });
+      this.worker.postMessage({ ...body, requestId });
+    });
+  }
+
+  private receive(reply: WorkerReply): void {
+    const request = this.pending.get(reply.requestId);
+    if (!request) return;
+    if (reply.kind === "progress") return request.onProgress?.(reply.progress);
+    this.pending.delete(reply.requestId);
+    if (reply.kind === "done") request.resolve(reply.value);
+    else request.reject(new Error(reply.message));
+  }
+}

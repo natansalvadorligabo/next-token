@@ -5,6 +5,9 @@ import tailwindcss from "@tailwindcss/vite";
 export default defineConfig({
   base: "/next-token/",
   plugins: [tailwindcss()],
+  // Transformers.js needs modern syntax (top-level await, BigInt) in the model worker.
+  build: { target: "esnext" },
+  worker: { format: "es" },
   test: {
     include: ["src/**/*.test.ts"],
   },

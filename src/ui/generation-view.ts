@@ -1,0 +1,144 @@
+import type { Candidate, GenerationStep } from "../generation/generation-session";
+import type { StringKey } from "../i18n/strings";
+import type { LoadProgress } from "../model/model";
+
+/** A run of Context text, marked as generated or not. */
+export interface ContextPiece {
+  readonly text: string;
+  readonly generated: boolean;
+}
+
+export interface GenerationActions {
+  onKnobClick: () => void;
+  /** Interface text in the current language. */
+  text: (key: StringKey) => string;
+}
+
+/** The parts of the page that show the model loading, the Context and the Candidates. */
+export interface GenerationView {
+  showLoadProgress(progress: LoadProgress): void;
+  showLoadFailed(): void;
+  showContext(pieces: readonly ContextPiece[]): void;
+  showCandidates(step: GenerationStep | undefined): void;
+  /** The knob works only when the model is ready and not already generating. */
+  enableKnob(enabled: boolean): void;
+}
+
+// Text comes from translations (data-i18n, filled by showLanguage) or from the model via
+// textContent, never through innerHTML, since Tokens are arbitrary text.
+const VIEW_HTML = `
+  <section class="mb-6" aria-live="polite">
+    <div class="mb-2 flex items-baseline justify-between text-sm text-muted-foreground">
+      <span id="model-status" data-i18n="model.downloading"></span>
+      <span id="model-percent" class="font-mono tabular-nums"></span>
+    </div>
+    <div class="h-1.5 overflow-hidden rounded-full bg-muted">
+      <div id="model-bar" class="h-full w-0 rounded-full bg-primary transition-[width] duration-300"></div>
+    </div>
+    <p id="model-notice" class="mt-2 hidden text-sm text-muted-foreground"></p>
+  </section>
+  <section class="mb-6 rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
+    <h2 class="mb-3 text-sm font-medium text-muted-foreground" data-i18n="context.title"></h2>
+    <p class="text-2xl leading-relaxed sm:text-3xl">
+      <span id="context" class="whitespace-pre-wrap"></span>
+      <button id="knob" type="button" disabled data-i18n-label="knob.generate"
+        class="ml-1 inline-flex size-9 translate-y-1 items-center justify-center rounded-full border-2 border-primary bg-background align-baseline transition hover:scale-110 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100">
+        <span class="size-3 rounded-full bg-primary"></span>
+      </button>
+    </p>
+  </section>
+  <section class="rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
+    <h2 class="mb-3 text-sm font-medium text-muted-foreground" data-i18n="candidates.title"></h2>
+    <p id="candidates-empty" class="text-muted-foreground" data-i18n="candidates.empty"></p>
+    <ol id="candidates" class="space-y-2"></ol>
+  </section>
+`;
+
+const STATUS_TEXT: Record<LoadProgress["stage"], StringKey> = {
+  downloading: "model.downloading",
+  "warming-up": "model.warmingUp",
+  ready: "model.ready",
+};
+
+/**
+ * Renders the model status, Context with its knob, and Candidates into `root`.
+ *
+ * @example const view = mountGenerationView(document.querySelector("#generation")!, { onKnobClick });
+ */
+export function mountGenerationView(root: HTMLElement, actions: GenerationActions): GenerationView {
+  root.innerHTML = VIEW_HTML;
+  const find = (selector: string): HTMLElement => {
+    const element = root.querySelector<HTMLElement>(selector);
+    if (!element) throw new Error(`expected ${selector} in the generation view, found none`);
+    return element;
+  };
+  // Sets the text now and tags it, so a later language switch rewrites it too.
+  const label = (selector: string, key: StringKey): void => {
+    const element = find(selector);
+    element.dataset.i18n = key;
+    element.textContent = actions.text(key);
+  };
+  const knob = find("#knob") as HTMLButtonElement;
+  knob.addEventListener("click", actions.onKnobClick);
+
+  return {
+    showLoadProgress: (progress) => showLoadProgress(find, label, progress),
+    showLoadFailed: () => {
+      label("#model-status", "model.failed");
+      find("#model-percent").textContent = "";
+    },
+    showContext: (pieces) => find("#context").replaceChildren(...pieces.map(contextSpan)),
+    showCandidates: (step) => {
+      find("#candidates-empty").hidden = step !== undefined;
+      find("#candidates").replaceChildren(...(step?.candidates ?? []).map((candidate) => candidateRow(candidate, step!)));
+    },
+    enableKnob: (enabled) => {
+      knob.disabled = !enabled;
+    },
+  };
+}
+
+function showLoadProgress(
+  find: (selector: string) => HTMLElement,
+  label: (selector: string, key: StringKey) => void,
+  progress: LoadProgress,
+): void {
+  const fraction = progress.stage === "downloading" ? progress.fraction : 1;
+  find("#model-bar").style.width = `${Math.round(fraction * 100)}%`;
+  find("#model-percent").textContent = progress.stage === "downloading" ? `${Math.round(fraction * 100)}%` : "";
+  label("#model-status", STATUS_TEXT[progress.stage]);
+  if (progress.stage === "ready" && progress.backend === "wasm") {
+    label("#model-notice", "model.wasmNotice");
+    find("#model-notice").classList.remove("hidden");
+  }
+}
+
+function contextSpan(piece: ContextPiece): HTMLSpanElement {
+  const span = document.createElement("span");
+  span.textContent = piece.text;
+  if (piece.generated) span.className = "rounded-sm bg-accent text-accent-foreground";
+  return span;
+}
+
+function candidateRow(candidate: Candidate, step: GenerationStep): HTMLLIElement {
+  const isChosen = candidate.token.id === step.chosen.token.id;
+  const percent = `${(candidate.probability * 100).toFixed(1)}%`;
+  const row = document.createElement("li");
+  row.className = `grid grid-cols-[minmax(6rem,10rem)_1fr_4rem] items-center gap-3 rounded-md px-2 py-1 ${
+    isChosen ? "bg-accent font-semibold" : ""
+  }`;
+  const text = document.createElement("span");
+  text.className = "truncate font-mono whitespace-pre";
+  text.textContent = JSON.stringify(candidate.token.text); // Quotes make leading spaces visible.
+  const track = document.createElement("span");
+  track.className = "h-3 overflow-hidden rounded-full bg-muted";
+  const bar = document.createElement("span");
+  bar.className = `block h-full rounded-full ${isChosen ? "bg-primary" : "bg-muted-foreground/50"}`;
+  bar.style.width = percent;
+  track.append(bar);
+  const value = document.createElement("span");
+  value.className = "text-right font-mono text-sm tabular-nums";
+  value.textContent = percent;
+  row.append(text, track, value);
+  return row;
+}

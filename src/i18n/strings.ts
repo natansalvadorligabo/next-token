@@ -3,9 +3,17 @@ import type { Language } from "../preferences/language";
 // Technical terms (token, prompt, context) stay in English in both languages, per spec #1.
 const EN = {
   "app.tagline": "Watch a real language model write, one token at a time.",
-  "app.placeholder": "The model will appear here soon.",
   "theme.toggle": "Toggle theme",
   "language.label": "Language",
+  "model.downloading": "Downloading the model",
+  "model.warmingUp": "Warming up the model",
+  "model.ready": "Model ready",
+  "model.wasmNotice": "WebGPU isn't available in this browser, so the model runs on the slower WASM engine.",
+  "model.failed": "The model couldn't be loaded. Reload the page to try again.",
+  "context.title": "Context",
+  "knob.generate": "Generate the next token",
+  "candidates.title": "Candidates",
+  "candidates.empty": "Click the knob at the end of the text to generate one token and see the candidates the model considered.",
 } as const;
 
 export type StringKey = keyof typeof EN;
@@ -13,9 +21,17 @@ type Dictionary = Record<StringKey, string>;
 
 const PT_BR: Dictionary = {
   "app.tagline": "Veja um modelo de linguagem real escrever, um token por vez.",
-  "app.placeholder": "O modelo vai aparecer aqui em breve.",
   "theme.toggle": "Alternar tema",
   "language.label": "Idioma",
+  "model.downloading": "Baixando o modelo",
+  "model.warmingUp": "Aquecendo o modelo",
+  "model.ready": "Modelo pronto",
+  "model.wasmNotice": "WebGPU não está disponível neste navegador, então o modelo roda no motor WASM, mais lento.",
+  "model.failed": "Não foi possível carregar o modelo. Recarregue a página para tentar de novo.",
+  "context.title": "Context",
+  "knob.generate": "Gerar o próximo token",
+  "candidates.title": "Candidatos",
+  "candidates.empty": "Clique no botão no fim do texto para gerar um token e ver os candidatos que o modelo considerou.",
 };
 
 export const STRINGS: Record<Language, Dictionary> = { en: EN, "pt-BR": PT_BR };
