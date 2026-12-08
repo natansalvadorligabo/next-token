@@ -1,6 +1,7 @@
 import "./styles.css";
 import { ContextMeter } from "./context-meter/context-meter";
 import { translate } from "./i18n/strings";
+import { PrioritizedModel } from "./influence/prioritized-model";
 import { KnobGesture } from "./knob/knob-gesture";
 import { noiseText } from "./noise/noise-texts";
 import { DEFAULT_MODEL } from "./model/model-list";
@@ -69,7 +70,7 @@ function showSeed(): void {
 const view = mountGenerationView(generationRoot, {
   knob,
   text: (key) => translate(language, key),
-  onSelectStep: (stepIndex) => controller.selectStep(stepIndex),
+  onSelectStep: (stepIndex) => void controller.selectStep(stepIndex),
   onForceCandidate: (candidate) => void controller.forceCandidate(candidate),
   onRemoveNoise: (id) => controller.removeNoise(id),
 });
@@ -80,7 +81,9 @@ const contextBar = mountContextBarView(contextBarRoot, (key) => translate(langua
 const contextMeter = new ContextMeter(DEFAULT_MODEL.contextWindow);
 contextMeter.subscribe((reading) => contextBar.showReading(reading));
 contextBar.showReading(contextMeter.reading);
-const controller = new GenerationController(new WorkerModel(worker, DEFAULT_MODEL), view, contextMeter, {
+// Influence asks at background priority, so generation steps always go first.
+const model = new PrioritizedModel(new WorkerModel(worker, DEFAULT_MODEL));
+const controller = new GenerationController(model, view, contextMeter, {
   temperature: DEFAULT_TEMPERATURE,
 });
 

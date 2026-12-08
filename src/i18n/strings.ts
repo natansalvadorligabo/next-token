@@ -37,6 +37,9 @@ const EN = {
   "noise.block": "Noise",
   "noise.tokens": "tokens",
   "noise.remove": "Remove this Noise block",
+  "influence.note": "Influence approximates Attention: how much the choice changes if this word disappears",
+  "influence.label": "Influence",
+  "influence.unit": "pts",
 } as const;
 
 export type StringKey = keyof typeof EN;
@@ -78,6 +81,9 @@ const PT_BR: Dictionary = {
   "noise.block": "Ruído",
   "noise.tokens": "tokens",
   "noise.remove": "Remover este bloco de ruído",
+  "influence.note": "Influência aproxima a atenção: o quanto a escolha muda se esta palavra sumir",
+  "influence.label": "Influência",
+  "influence.unit": "p.p.",
 };
 
 export const STRINGS: Record<Language, Dictionary> = { en: EN, "pt-BR": PT_BR };

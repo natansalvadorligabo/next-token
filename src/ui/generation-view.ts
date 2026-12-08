@@ -85,6 +85,7 @@ const VIEW_HTML = `
         </span>
       </span>
     </p>
+    <p id="influence-note" hidden class="mt-4 text-sm text-muted-foreground" data-i18n="influence.note"></p>
   </section>
   <section class="rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
     <h2 class="mb-1 text-sm font-medium text-muted-foreground" data-i18n="candidates.title"></h2>
@@ -130,11 +131,14 @@ export function mountGenerationView(root: HTMLElement, actions: GenerationAction
       label("#model-status", "model.failed");
       find("#model-percent").textContent = "";
     },
-    showContext: (pieces) => find("#context").replaceChildren(...pieces.map((piece) => contextSpan(piece, actions))),
     showNoiseBlocks: (blocks) =>
       find("#noise-blocks").replaceChildren(
         ...blocks.map((block) => noiseBlockElement(block, actions.text, actions.onRemoveNoise)),
       ),
+    showContext: (pieces) => {
+      find("#context").replaceChildren(...pieces.map((piece) => shadedByInfluence(contextSpan(piece, actions), piece, actions)));
+      find("#influence-note").hidden = !pieces.some((piece) => piece.influence !== undefined);
+    },
     showCandidates: (step) => {
       find("#candidates-empty").hidden = step !== undefined;
       const rows = (step?.candidates ?? []).map((candidate) => candidateRow(candidate, step!, actions));
@@ -195,6 +199,17 @@ function contextSpan(piece: ContextPiece, actions: GenerationActions): HTMLEleme
   labelWith(token, "context.selectToken", actions.text);
   token.addEventListener("click", () => actions.onSelectStep(stepIndex));
   return token;
+}
+
+/** Influence shading: one hue, stronger where removing the word hurts the chosen Token more. */
+function shadedByInfluence(element: HTMLElement, piece: ContextPiece, actions: GenerationActions): HTMLElement {
+  if (!piece.influence) return element;
+  const { value, strength } = piece.influence;
+  element.style.backgroundColor = `oklch(0.685 0.169 237.3 / ${(strength * 0.75).toFixed(3)})`;
+  // The exact value on hover. Not tagged for a language switch: that starts a new Context.
+  const points = (value * 100).toFixed(1);
+  element.title = `${actions.text("influence.label")}: ${points} ${actions.text("influence.unit")}`;
+  return element;
 }
 
 function showSelectedStep(context: HTMLElement, stepIndex: number | undefined): void {
