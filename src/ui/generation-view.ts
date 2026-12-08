@@ -15,6 +15,16 @@ export interface ContextPiece {
   readonly stepIndex?: number;
   /** For a generated Token, whether it is a Forced token. */
   readonly forced?: boolean;
+  /** The Influence of this piece's word on the selected Token, once measured. */
+  readonly influence?: InfluenceShade;
+}
+
+/** How a piece is shaded by Influence. */
+export interface InfluenceShade {
+  /** The drop in the chosen Token's probability without this word, from -1 to 1. */
+  readonly value: number;
+  /** How strongly to shade, 0 to 1: the drop as a share of the chosen Token's probability. */
+  readonly strength: number;
 }
 
 export interface GenerationActions {

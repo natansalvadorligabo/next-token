@@ -443,3 +443,91 @@ describe("GenerationController Noise", () => {
     expect(controller.noiseBlockCount).toBe(0);
   });
 });
+
+/** " blue" depends on " sky": likely with it, unlikely without it. "The" barely matters. */
+function dependentSkyModel(): FakeModel {
+  return new FakeModel({
+    vocabulary: ["The", " sky", " is", " blue", " green"],
+    nextProbabilities: (context): Record<string, number> => {
+      const blue = (context.includes(" sky") ? 0.8 : 0.1) + (context.includes("The") ? 0.05 : 0);
+      return { " blue": blue, " green": 1 - blue };
+    },
+  });
+}
+
+async function influenceController(view: SpyGenerationView): Promise<GenerationController> {
+  const controller = new GenerationController(dependentSkyModel(), view);
+  await controller.showSeed("The sky is");
+  await controller.loadModel();
+  return controller;
+}
+
+function shadedCount(pieces: readonly ContextPiece[]): number {
+  return pieces.filter((piece) => piece.influence !== undefined).length;
+}
+
+describe("GenerationController Influence", () => {
+  it("clicking a generated Token shades the earlier words, most of all the one it depends on", async () => {
+    const view = new SpyGenerationView();
+    const controller = await influenceController(view);
+    await controller.generateOneToken(); // " blue"
+
+    await controller.selectStep(0);
+
+    const influences = Object.fromEntries(view.context.map((piece) => [piece.text, piece.influence?.value]));
+    expect(influences[" sky"]).toBeCloseTo(0.7);
+    expect(influences["The"]).toBeCloseTo(0.05);
+    expect(influences[" is"]).toBeCloseTo(0);
+    expect(influences[" blue"]).toBeUndefined(); // The chosen Token itself.
+    const sky = view.context.find((piece) => piece.text === " sky");
+    expect(sky?.influence?.strength).toBeCloseTo(0.7 / 0.85);
+  });
+
+  it("shades the words one at a time as their Influence arrives", async () => {
+    const view = new SpyGenerationView();
+    const controller = await influenceController(view);
+    await controller.generateOneToken();
+    view.contextUpdates = [];
+
+    await controller.selectStep(0);
+
+    expect(view.contextUpdates.map(shadedCount)).toEqual([0, 1, 2, 3]);
+  });
+
+  it("a new generation clears the shading", async () => {
+    const view = new SpyGenerationView();
+    const controller = await influenceController(view);
+    await controller.generateOneToken();
+    await controller.selectStep(0);
+
+    await controller.generateOneToken();
+
+    expect(shadedCount(view.context)).toBe(0);
+  });
+
+  it("clicking another Token cancels the Influence still being measured", async () => {
+    const view = new SpyGenerationView();
+    const controller = await influenceController(view);
+    await controller.generateTokens(2); // " blue blue"
+
+    const first = controller.selectStep(1);
+    await controller.selectStep(0);
+    await first;
+
+    expect(view.context.map((piece) => piece.influence !== undefined)).toEqual([true, true, true, false, false]);
+  });
+
+  it("shades the seed words behind a Noise block, and clears when Noise changes", async () => {
+    const view = new SpyGenerationView();
+    const controller = await influenceController(view);
+    await controller.addNoise(" green");
+    await controller.generateOneToken();
+
+    await controller.selectStep(0);
+    const sky = view.context.find((piece) => piece.text === " sky");
+    expect(sky?.influence?.value).toBeCloseTo(0.7);
+
+    await controller.addNoise(" green");
+    expect(shadedCount(view.context)).toBe(0);
+  });
+});

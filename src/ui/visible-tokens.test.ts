@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Token } from "../model/model";
-import { visibleTokens } from "./visible-tokens";
+import { visibleTokenRuns, visibleTokens } from "./visible-tokens";
 
 const tokens = (...texts: string[]): Token[] => texts.map((text, id) => ({ id, text }));
 
@@ -21,5 +21,15 @@ describe("visible tokens", () => {
 
   it("without a source text, shows a split character as one replacement mark", () => {
     expect(visibleTokens(tokens("Hi", " �", "�", "!"))).toEqual(["Hi", " �", "!"]);
+  });
+
+  it("says how many Tokens each piece stands for", () => {
+    const runs = visibleTokenRuns(tokens("I", " �", "�", "�", "!"), "I 🍕!");
+
+    expect(runs).toEqual([
+      { text: "I", tokenCount: 1 },
+      { text: " 🍕", tokenCount: 3 },
+      { text: "!", tokenCount: 1 },
+    ]);
   });
 });

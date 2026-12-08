@@ -5,9 +5,11 @@ import {
   type GenerationListener,
   type GenerationOptions,
 } from "../generation/generation-session";
+import { measureInfluence, type PieceInfluence } from "../influence/influence";
+import { wordPieces } from "../influence/pieces";
 import type { Model } from "../model/model";
-import type { ContextPiece, GenerationView } from "./generation-view";
-import { visibleTokens } from "./visible-tokens";
+import type { ContextPiece, GenerationView, InfluenceShade } from "./generation-view";
+import { visibleTokenRuns } from "./visible-tokens";
 
 /**
  * Connects a Model and a GenerationView: loads the model with visible progress,
@@ -34,6 +36,10 @@ export class GenerationController {
   /** The step the visitor picked; while unset, the selection follows the latest step. */
   private pinnedStep: number | undefined;
   private readonly listeners: GenerationListener[] = [];
+  /** Stops the Influence being measured for the selected step. */
+  private influenceStop: AbortController | undefined;
+  /** The Influence shade of each Context Token measured so far, by its index in the Context. */
+  private readonly shades = new Map<number, InfluenceShade>();
 
   constructor(
     private readonly model: Model,
@@ -86,21 +92,26 @@ export class GenerationController {
     const session = this.session;
     if (!session || this.generating || !this.hasContext()) return;
     this.pinnedStep = undefined;
+    this.clearInfluence();
     await this.run((signal) => session.generate(count, signal));
   }
 
   /**
    * Selects a past Generation step (a click on its Token): shows its Candidates and keeps
-   * it selected until the next knob generation. Ignores a step that doesn't exist, and
-   * clicks while a new seed text waits to take over.
+   * it selected until the next knob generation. Also shades every earlier word by its
+   * Influence on that step's Token, word by word as results arrive; the returned promise
+   * settles once all are in, or once another click or a generation cancels them.
+   * Ignores a step that doesn't exist, and clicks while a new seed text waits to take over.
    *
-   * @example tokenSpan.onclick = () => controller.selectStep(piece.stepIndex);
+   * @example tokenSpan.onclick = () => void controller.selectStep(piece.stepIndex);
    */
-  selectStep(stepIndex: number): void {
+  async selectStep(stepIndex: number): Promise<void> {
     const session = this.session;
     if (!session?.steps[stepIndex] || this.sessionSeedText !== this.seedText) return;
+    this.clearInfluence();
     this.pinnedStep = stepIndex;
     this.showSession(session, this.seedText);
+    await this.showInfluence(session, stepIndex);
   }
 
   /** The selected Generation step: the one the visitor picked, or else the latest. */
@@ -125,7 +136,36 @@ export class GenerationController {
     // A new seed text (or another generation) took over while this one was stopping.
     if (this.session !== session || this.generating) return;
     this.pinnedStep = stepIndex;
+    this.clearInfluence();
     await this.run((signal) => session.forceCandidate(stepIndex, candidate, signal));
+  }
+
+  /** Measures the Influence of each word before step `stepIndex`, showing each as it arrives. */
+  private async showInfluence(session: GenerationSession, stepIndex: number): Promise<void> {
+    const stop = new AbortController();
+    this.influenceStop = stop;
+    const promptLength = session.context.length - session.steps.length;
+    const request = {
+      context: session.context.slice(0, promptLength + stepIndex),
+      chosen: session.steps[stepIndex]!.chosen.token.id,
+      pieces: wordPieces,
+    };
+    try {
+      for await (const result of measureInfluence(this.model, request, stop.signal)) {
+        const shade = shadeOf(result);
+        for (let i = result.piece.start; i < result.piece.end; i++) this.shades.set(i, shade);
+        this.showSession(session, this.seedText);
+      }
+    } catch (error) {
+      if (!stop.signal.aborted) throw error;
+    }
+  }
+
+  /** Cancels any Influence being measured and removes the shading on the next render. */
+  private clearInfluence(): void {
+    this.influenceStop?.abort();
+    this.influenceStop = undefined;
+    this.shades.clear();
   }
 
   /** Runs a generation that the knob can stop, then lets a seed edited meanwhile take over. */
@@ -177,13 +217,16 @@ export class GenerationController {
     const session = this.session;
     if (!session) return;
     await session.addNoise(text);
-    if (session === this.session) this.showSession(session, this.seedText);
+    if (session !== this.session) return;
+    this.clearInfluence(); // Measured on the Context before the Noise came in.
+    this.showSession(session, this.seedText);
   }
 
   /** Takes one Noise block out of the Context. */
   removeNoise(id: number): void {
     if (!this.session) return;
     this.session.removeNoise(id);
+    this.clearInfluence();
     this.showSession(this.session, this.seedText);
   }
 
@@ -193,6 +236,7 @@ export class GenerationController {
     this.session = session;
     this.sessionSeedText = seedText;
     this.pinnedStep = undefined;
+    this.clearInfluence();
     for (const listener of this.listeners) session.subscribe(listener);
     session.subscribe((event) => {
       if (event.type === "started") this.setGenerating(true);
@@ -223,7 +267,7 @@ export class GenerationController {
     this.view.showNoiseBlocks(
       session.noiseBlocks.map((block) => ({ id: block.id, tokenCount: block.tokens.length })),
     );
-    this.view.showContext(contextPieces(session, seedText));
+    this.view.showContext(contextPieces(session, seedText, this.shades));
     const selected = this.selectedStep;
     this.view.showCandidates(selected === undefined ? undefined : session.steps[selected]);
     this.view.showSelectedStep(selected);
@@ -231,16 +275,38 @@ export class GenerationController {
   }
 }
 
-/** The seed and generated text; Noise blocks are shown apart, as one block each. */
-function contextPieces(session: GenerationSession, seedText: string): ContextPiece[] {
+/**
+ * The seed and generated text; Noise blocks are shown apart, as one block each.
+ * `shades` holds the Influence shade of Context Tokens by their index in the Context.
+ */
+function contextPieces(
+  session: GenerationSession,
+  seedText: string,
+  shades: ReadonlyMap<number, InfluenceShade>,
+): ContextPiece[] {
   const noiseLength = session.noiseBlocks.reduce((total, block) => total + block.tokens.length, 0);
-  const seedTokens = session.context.slice(noiseLength, session.context.length - session.steps.length);
-  const seed = visibleTokens(seedTokens, seedText).map((text) => ({ text, generated: false }));
-  const generated = session.steps.map((step, stepIndex) => ({
-    text: step.chosen.token.text,
-    generated: true,
-    stepIndex,
-    forced: step.forced ?? false,
-  }));
+  const promptLength = session.context.length - session.steps.length;
+  let tokenIndex = noiseLength;
+  const seed = visibleTokenRuns(session.context.slice(noiseLength, promptLength), seedText).map((run) => {
+    const influence = shades.get(tokenIndex);
+    tokenIndex += run.tokenCount;
+    return { text: run.text, generated: false, ...(influence && { influence }) };
+  });
+  const generated = session.steps.map((step, stepIndex) => {
+    const influence = shades.get(promptLength + stepIndex);
+    return {
+      text: step.chosen.token.text,
+      generated: true,
+      stepIndex,
+      forced: step.forced ?? false,
+      ...(influence && { influence }),
+    };
+  });
   return [...seed, ...generated];
+}
+
+/** Shading strength is the drop relative to the chosen Token's probability, so it stays put as results arrive. */
+function shadeOf(result: PieceInfluence): InfluenceShade {
+  const share = result.chosenProbability > 0 ? result.influence / result.chosenProbability : 0;
+  return { value: result.influence, strength: Math.min(Math.max(share, 0), 1) };
 }

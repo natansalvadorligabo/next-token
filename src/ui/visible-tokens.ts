@@ -16,8 +16,24 @@ interface TokenRun {
  * @example visibleTokens(seedTokens, seedText) // ["I", " love", " 🍕"]
  */
 export function visibleTokens(tokens: readonly Token[], sourceText?: string): string[] {
+  return visibleTokenRuns(tokens, sourceText).map((run) => run.text);
+}
+
+/** A piece of text as `visibleTokens` shows it, with how many Tokens it stands for. */
+export interface VisibleRun {
+  readonly text: string;
+  readonly tokenCount: number;
+}
+
+/**
+ * Like `visibleTokens`, but says how many Tokens each piece covers (more than one for a
+ * character split over several Tokens), so per-Token values can be matched to pieces.
+ *
+ * @example visibleTokenRuns(seedTokens, seedText) // [{ text: "I", tokenCount: 1 }, { text: " 🍕", tokenCount: 3 }]
+ */
+export function visibleTokenRuns(tokens: readonly Token[], sourceText?: string): VisibleRun[] {
   const runs = tokenRuns(tokens);
-  const pieces: string[] = [];
+  const pieces: VisibleRun[] = [];
   let source = sourceText;
   let position = 0;
   runs.forEach((run, i) => {
@@ -25,7 +41,7 @@ export function visibleTokens(tokens: readonly Token[], sourceText?: string): st
     if (recovered === undefined) source = undefined; // Out of step with the source: stop using it.
     const piece = recovered ?? collapsed(run);
     position += piece.length;
-    pieces.push(piece);
+    pieces.push({ text: piece, tokenCount: run.texts.length });
   });
   return pieces;
 }
