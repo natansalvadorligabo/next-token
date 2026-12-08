@@ -60,7 +60,12 @@ function showSeed(): void {
   void controller.showSeed(text);
 }
 
-const view = mountGenerationView(generationRoot, { knob, text: (key) => translate(language, key) });
+const view = mountGenerationView(generationRoot, {
+  knob,
+  text: (key) => translate(language, key),
+  onSelectStep: (stepIndex) => controller.selectStep(stepIndex),
+  onForceCandidate: (candidate) => void controller.forceCandidate(candidate),
+});
 const worker = new Worker(new URL("./model/transformers-worker.ts", import.meta.url), { type: "module" });
 const contextBarRoot = document.createElement("div");
 generationRoot.before(contextBarRoot);

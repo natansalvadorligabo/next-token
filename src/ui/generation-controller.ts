@@ -1,5 +1,5 @@
 import type { ContextMeter } from "../context-meter/context-meter";
-import { GenerationSession, type GenerationOptions } from "../generation/generation-session";
+import { GenerationSession, type Candidate, type GenerationOptions } from "../generation/generation-session";
 import type { Model } from "../model/model";
 import type { ContextPiece, GenerationView } from "./generation-view";
 import { visibleTokens } from "./visible-tokens";
@@ -16,12 +16,18 @@ import { visibleTokens } from "./visible-tokens";
 export class GenerationController {
   private session: GenerationSession | undefined;
   private seedText = "";
+  /** The seed text the current session started from; differs from `seedText` until a restart. */
+  private sessionSeedText = "";
   private ready = false;
   private generating = false;
   private options: GenerationOptions;
   private stopController: AbortController | undefined;
   /** A session restart on a seed text edited while generating, awaited by whoever started the generation. */
   private seedRestart: Promise<void> = Promise.resolve();
+  /** The generation now running, so forcing can wait for it to stop. */
+  private running: Promise<void> | undefined;
+  /** The step the visitor picked; while unset, the selection follows the latest step. */
+  private pinnedStep: number | undefined;
 
   constructor(
     private readonly model: Model,
@@ -70,9 +76,56 @@ export class GenerationController {
    * @example await controller.generateTokens(12);
    */
   async generateTokens(count: number): Promise<void> {
-    if (!this.session || this.generating || !this.hasContext()) return;
+    const session = this.session;
+    if (!session || this.generating || !this.hasContext()) return;
+    this.pinnedStep = undefined;
+    await this.run((signal) => session.generate(count, signal));
+  }
+
+  /**
+   * Selects a past Generation step (a click on its Token): shows its Candidates and keeps
+   * it selected until the next knob generation. Ignores a step that doesn't exist, and
+   * clicks while a new seed text waits to take over.
+   *
+   * @example tokenSpan.onclick = () => controller.selectStep(piece.stepIndex);
+   */
+  selectStep(stepIndex: number): void {
+    const session = this.session;
+    if (!session?.steps[stepIndex] || this.sessionSeedText !== this.seedText) return;
+    this.pinnedStep = stepIndex;
+    this.showSession(session, this.seedText);
+  }
+
+  /** The selected Generation step: the one the visitor picked, or else the latest. */
+  get selectedStep(): number | undefined {
+    const latest = (this.session?.steps.length ?? 0) - 1;
+    return this.pinnedStep ?? (latest >= 0 ? latest : undefined);
+  }
+
+  /**
+   * Makes `candidate` a Forced token at the selected step and regenerates the Tokens after
+   * it, stopping a running generation first. The forced step stays selected.
+   *
+   * @example candidateRow.onclick = () => controller.forceCandidate(candidate);
+   */
+  async forceCandidate(candidate: Candidate): Promise<void> {
+    const session = this.session;
+    const stepIndex = this.selectedStep;
+    if (!session || stepIndex === undefined) return;
+    this.stopGeneration();
+    await this.running;
+    await this.seedRestart;
+    // A new seed text (or another generation) took over while this one was stopping.
+    if (this.session !== session || this.generating) return;
+    this.pinnedStep = stepIndex;
+    await this.run((signal) => session.forceCandidate(stepIndex, candidate, signal));
+  }
+
+  /** Runs a generation that the knob can stop, then lets a seed edited meanwhile take over. */
+  private async run(generation: (signal: AbortSignal) => Promise<void>): Promise<void> {
     this.stopController = new AbortController();
-    await this.session.generate(count, this.stopController.signal);
+    this.running = generation(this.stopController.signal);
+    await this.running;
     await this.seedRestart;
   }
 
@@ -95,9 +148,11 @@ export class GenerationController {
     const seedText = this.seedText;
     const session = await GenerationSession.start(this.model, seedText, this.options);
     this.session = session;
+    this.sessionSeedText = seedText;
+    this.pinnedStep = undefined;
     session.subscribe((event) => {
       if (event.type === "started") this.setGenerating(true);
-      if (event.type === "step") this.showSession(session, seedText);
+      if (event.type === "step" || event.type === "forced") this.showSession(session, seedText);
       if (event.type === "finished" || event.type === "stopped") this.endGeneration(seedText);
     });
     this.showSession(session, seedText);
@@ -122,7 +177,9 @@ export class GenerationController {
 
   private showSession(session: GenerationSession, seedText: string): void {
     this.view.showContext(contextPieces(session, seedText));
-    this.view.showCandidates(session.steps.at(-1));
+    const selected = this.selectedStep;
+    this.view.showCandidates(selected === undefined ? undefined : session.steps[selected]);
+    this.view.showSelectedStep(selected);
     this.meter?.measure(session.context.length);
   }
 }
@@ -130,6 +187,11 @@ export class GenerationController {
 function contextPieces(session: GenerationSession, seedText: string): ContextPiece[] {
   const seedLength = session.context.length - session.steps.length;
   const seed = visibleTokens(session.context.slice(0, seedLength), seedText).map((text) => ({ text, generated: false }));
-  const generated = session.steps.map((step) => ({ text: step.chosen.token.text, generated: true }));
+  const generated = session.steps.map((step, stepIndex) => ({
+    text: step.chosen.token.text,
+    generated: true,
+    stepIndex,
+    forced: step.forced ?? false,
+  }));
   return [...seed, ...generated];
 }

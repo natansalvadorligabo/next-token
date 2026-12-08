@@ -8,6 +8,10 @@ import { bindKnob } from "./knob-view";
 export interface ContextPiece {
   readonly text: string;
   readonly generated: boolean;
+  /** For a generated Token, the Generation step that picked it. */
+  readonly stepIndex?: number;
+  /** For a generated Token, whether it is a Forced token. */
+  readonly forced?: boolean;
 }
 
 export interface GenerationActions {
@@ -15,6 +19,10 @@ export interface GenerationActions {
   knob: KnobGesture;
   /** Interface text in the current language. */
   text: (key: StringKey) => string;
+  /** A click on a generated Token: select its Generation step. */
+  onSelectStep: (stepIndex: number) => void;
+  /** A click on a Candidate: force it at the selected Generation step. */
+  onForceCandidate: (candidate: Candidate) => void;
 }
 
 /** The parts of the page that show the model loading, the Context and the Candidates. */
@@ -23,6 +31,8 @@ export interface GenerationView {
   showLoadFailed(): void;
   showContext(pieces: readonly ContextPiece[]): void;
   showCandidates(step: GenerationStep | undefined): void;
+  /** Marks the generated Token of the selected Generation step, if any. */
+  showSelectedStep(stepIndex: number | undefined): void;
   /** The knob works only once the model is ready. */
   enableKnob(enabled: boolean): void;
   /** Whether Tokens are being generated; while they are, the knob stops the generation. */
@@ -60,7 +70,8 @@ const VIEW_HTML = `
     </p>
   </section>
   <section class="rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
-    <h2 class="mb-3 text-sm font-medium text-muted-foreground" data-i18n="candidates.title"></h2>
+    <h2 class="mb-1 text-sm font-medium text-muted-foreground" data-i18n="candidates.title"></h2>
+    <p class="mb-3 text-sm text-muted-foreground" data-i18n="candidates.hint"></p>
     <p id="candidates-empty" class="text-muted-foreground" data-i18n="candidates.empty"></p>
     <ol id="candidates" class="space-y-2"></ol>
   </section>
@@ -75,7 +86,10 @@ const STATUS_TEXT: Record<LoadProgress["stage"], StringKey> = {
 /**
  * Renders the model status, Context with its knob, and Candidates into `root`.
  *
- * @example const view = mountGenerationView(document.querySelector("#generation")!, { knob, text });
+ * @example
+ * const view = mountGenerationView(document.querySelector("#generation")!, {
+ *   knob, text, onSelectStep: (i) => controller.selectStep(i), onForceCandidate: (c) => controller.forceCandidate(c),
+ * });
  */
 export function mountGenerationView(root: HTMLElement, actions: GenerationActions): GenerationView {
   root.innerHTML = VIEW_HTML;
@@ -99,11 +113,13 @@ export function mountGenerationView(root: HTMLElement, actions: GenerationAction
       label("#model-status", "model.failed");
       find("#model-percent").textContent = "";
     },
-    showContext: (pieces) => find("#context").replaceChildren(...pieces.map(contextSpan)),
+    showContext: (pieces) => find("#context").replaceChildren(...pieces.map((piece) => contextSpan(piece, actions))),
     showCandidates: (step) => {
       find("#candidates-empty").hidden = step !== undefined;
-      find("#candidates").replaceChildren(...(step?.candidates ?? []).map((candidate) => candidateRow(candidate, step!)));
+      const rows = (step?.candidates ?? []).map((candidate) => candidateRow(candidate, step!, actions));
+      find("#candidates").replaceChildren(...rows);
     },
+    showSelectedStep: (stepIndex) => showSelectedStep(find("#context"), stepIndex),
     enableKnob: (enabled) => {
       knob.disabled = !enabled;
     },
@@ -129,32 +145,79 @@ function showLoadProgress(
 // Each Token gets a faint outline, so the visitor sees the model reads word fragments.
 const TOKEN_CLASS = "rounded-sm shadow-[inset_0_0_0_1px_var(--color-border)]";
 
-function contextSpan(piece: ContextPiece): HTMLSpanElement {
-  const span = document.createElement("span");
-  span.textContent = piece.text;
-  span.className = piece.generated ? `${TOKEN_CLASS} bg-accent text-accent-foreground` : TOKEN_CLASS;
-  return span;
+/** How a Forced token stands out from the model's own choices, in the text and the Candidates. */
+const FORCED_CLASSES = "bg-amber-200 text-amber-950 dark:bg-amber-400/25 dark:text-amber-100";
+
+/** Sets a translated aria-label and title now, tagged so a language switch rewrites them. */
+function labelWith(element: HTMLElement, key: StringKey, text: (key: StringKey) => string): void {
+  element.dataset.i18nLabel = key;
+  element.setAttribute("aria-label", text(key));
+  element.title = text(key);
 }
 
-function candidateRow(candidate: Candidate, step: GenerationStep): HTMLLIElement {
+function contextSpan(piece: ContextPiece, actions: GenerationActions): HTMLElement {
+  const stepIndex = piece.stepIndex;
+  if (!piece.generated || stepIndex === undefined) {
+    const span = document.createElement("span");
+    span.textContent = piece.text;
+    span.className = TOKEN_CLASS;
+    return span;
+  }
+  // A button, so a generated Token can be picked with the keyboard as well as the pointer.
+  const token = document.createElement("button");
+  token.type = "button";
+  token.textContent = piece.text;
+  token.dataset.step = String(stepIndex);
+  token.className = `${TOKEN_CLASS} cursor-pointer whitespace-pre-wrap transition hover:ring-2 hover:ring-ring focus-visible:outline-2 focus-visible:outline-ring data-[selected]:ring-2 data-[selected]:ring-primary ${
+    piece.forced ? `${FORCED_CLASSES} underline decoration-dotted underline-offset-4` : "bg-accent text-accent-foreground"
+  }`;
+  labelWith(token, "context.selectToken", actions.text);
+  token.addEventListener("click", () => actions.onSelectStep(stepIndex));
+  return token;
+}
+
+function showSelectedStep(context: HTMLElement, stepIndex: number | undefined): void {
+  for (const token of context.querySelectorAll<HTMLElement>("[data-step]")) {
+    token.toggleAttribute("data-selected", token.dataset.step === String(stepIndex));
+  }
+}
+
+function candidateRow(candidate: Candidate, step: GenerationStep, actions: GenerationActions): HTMLLIElement {
   const isChosen = candidate.token.id === step.chosen.token.id;
+  const isForced = isChosen && step.forced === true;
   const percent = `${(candidate.probability * 100).toFixed(1)}%`;
   const row = document.createElement("li");
-  row.className = `grid grid-cols-[minmax(6rem,10rem)_1fr_4rem] items-center gap-3 rounded-md px-2 py-1 ${
-    isChosen ? "bg-accent font-semibold" : ""
+  const pick = document.createElement("button");
+  pick.type = "button";
+  pick.className = `grid w-full cursor-pointer grid-cols-[minmax(6rem,10rem)_1fr_4rem] items-center gap-3 rounded-md px-2 py-1 text-left transition hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring ${
+    isForced ? `${FORCED_CLASSES} font-semibold` : isChosen ? "bg-accent font-semibold" : ""
   }`;
+  labelWith(pick, "candidates.force", actions.text);
+  pick.addEventListener("click", () => actions.onForceCandidate(candidate));
   const text = document.createElement("span");
   text.className = "truncate font-mono whitespace-pre";
   text.textContent = JSON.stringify(candidate.token.text); // Quotes make leading spaces visible.
+  if (isForced) text.append(" ", forcedBadge(actions));
   const track = document.createElement("span");
   track.className = "h-3 overflow-hidden rounded-full bg-muted";
   const bar = document.createElement("span");
-  bar.className = `block h-full rounded-full ${isChosen ? "bg-primary" : "bg-muted-foreground/50"}`;
+  bar.className = `block h-full rounded-full ${
+    isForced ? "bg-amber-500" : isChosen ? "bg-primary" : "bg-muted-foreground/50"
+  }`;
   bar.style.width = percent;
   track.append(bar);
   const value = document.createElement("span");
   value.className = "text-right font-mono text-sm tabular-nums";
   value.textContent = percent;
-  row.append(text, track, value);
+  pick.append(text, track, value);
+  row.append(pick);
   return row;
+}
+
+function forcedBadge(actions: GenerationActions): HTMLSpanElement {
+  const badge = document.createElement("span");
+  badge.className = "rounded-sm px-1 font-sans text-xs font-medium tracking-wide uppercase";
+  badge.dataset.i18n = "candidates.forced";
+  badge.textContent = actions.text("candidates.forced");
+  return badge;
 }
