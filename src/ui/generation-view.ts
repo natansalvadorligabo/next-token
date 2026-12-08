@@ -1,6 +1,8 @@
 import type { Candidate, GenerationStep } from "../generation/generation-session";
 import type { StringKey } from "../i18n/strings";
+import type { KnobGesture } from "../knob/knob-gesture";
 import type { LoadProgress } from "../model/model";
+import { bindKnob } from "./knob-view";
 
 /** A run of Context text, marked as generated or not. */
 export interface ContextPiece {
@@ -9,7 +11,8 @@ export interface ContextPiece {
 }
 
 export interface GenerationActions {
-  onKnobClick: () => void;
+  /** The knob's gesture; subscribe to it to generate or stop. */
+  knob: KnobGesture;
   /** Interface text in the current language. */
   text: (key: StringKey) => string;
 }
@@ -43,10 +46,16 @@ const VIEW_HTML = `
     <h2 class="mb-3 text-sm font-medium text-muted-foreground" data-i18n="context.title"></h2>
     <p class="text-2xl leading-relaxed sm:text-3xl">
       <span id="context" class="whitespace-pre-wrap"></span>
-      <button id="knob" type="button" disabled data-i18n-label="knob.generate"
-        class="ml-1 inline-flex size-9 translate-y-1 items-center justify-center rounded-full border-2 border-primary bg-background align-baseline transition hover:scale-110 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100">
-        <span class="size-3 rounded-full bg-primary"></span>
-      </button>
+      <span class="relative ml-1 inline-block translate-y-1 align-baseline">
+        <button id="knob" type="button" disabled data-state="idle" data-i18n-label="knob.generate"
+          class="group inline-flex size-9 cursor-grab items-center justify-center rounded-full border-2 border-primary bg-background transition select-none hover:scale-110 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 data-[state=dragging]:scale-125 data-[state=dragging]:cursor-grabbing data-[state=dragging]:bg-primary/15 data-[state=generating]:animate-pulse data-[state=generating]:cursor-pointer">
+          <span class="size-3 rounded-full bg-primary transition-all group-data-[state=generating]:rounded-sm"></span>
+        </button>
+        <span id="knob-counter" hidden
+          class="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 rounded-md bg-primary px-2 py-0.5 font-mono text-sm whitespace-nowrap text-primary-foreground tabular-nums shadow">
+          <span id="knob-count">1</span> <span data-i18n="knob.countUnit"></span>
+        </span>
+      </span>
     </p>
   </section>
   <section class="rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
@@ -65,7 +74,7 @@ const STATUS_TEXT: Record<LoadProgress["stage"], StringKey> = {
 /**
  * Renders the model status, Context with its knob, and Candidates into `root`.
  *
- * @example const view = mountGenerationView(document.querySelector("#generation")!, { onKnobClick });
+ * @example const view = mountGenerationView(document.querySelector("#generation")!, { knob, text });
  */
 export function mountGenerationView(root: HTMLElement, actions: GenerationActions): GenerationView {
   root.innerHTML = VIEW_HTML;
@@ -81,7 +90,7 @@ export function mountGenerationView(root: HTMLElement, actions: GenerationAction
     element.textContent = actions.text(key);
   };
   const knob = find("#knob") as HTMLButtonElement;
-  knob.addEventListener("click", actions.onKnobClick);
+  bindKnob({ knob, counter: find("#knob-counter"), count: find("#knob-count") }, actions.knob, actions.text);
 
   return {
     showLoadProgress: (progress) => showLoadProgress(find, label, progress),
@@ -97,6 +106,7 @@ export function mountGenerationView(root: HTMLElement, actions: GenerationAction
     enableKnob: (enabled) => {
       knob.disabled = !enabled;
     },
+    showGenerating: (generating) => actions.knob.showGenerating(generating),
   };
 }
 

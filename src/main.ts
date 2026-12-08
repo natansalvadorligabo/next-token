@@ -1,6 +1,7 @@
 import "./styles.css";
 import { ContextMeter } from "./context-meter/context-meter";
 import { translate } from "./i18n/strings";
+import { KnobGesture } from "./knob/knob-gesture";
 import { DEFAULT_MODEL } from "./model/model-list";
 import { WorkerModel } from "./model/worker-model";
 import { chooseLanguage, currentLanguage, type Language } from "./preferences/language";
@@ -34,10 +35,13 @@ mountAppShell(root, {
 const generationRoot = root.querySelector<HTMLElement>("#generation");
 if (!generationRoot) throw new Error('expected an element with id "generation" in the app shell, found none');
 
-const view = mountGenerationView(generationRoot, {
-  onKnobClick: () => void controller.generateOneToken(),
-  text: (key) => translate(language, key),
+// About 6 px per Token: a comfortable drag on a phone still reaches dozens of Tokens.
+const knob = new KnobGesture({ pixelsPerToken: 6, maxTokens: 100, clickTolerance: 6 });
+knob.subscribe((event) => {
+  if (event.type === "release") void controller.generateTokens(event.count);
+  if (event.type === "stop") controller.stopGeneration();
 });
+const view = mountGenerationView(generationRoot, { knob, text: (key) => translate(language, key) });
 const worker = new Worker(new URL("./model/transformers-worker.ts", import.meta.url), { type: "module" });
 const contextBarRoot = document.createElement("div");
 generationRoot.before(contextBarRoot);
