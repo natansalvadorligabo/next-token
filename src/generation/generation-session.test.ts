@@ -37,7 +37,7 @@ describe("GenerationSession", () => {
   });
 
   it("each Generation step exposes its Candidates sorted by probability", async () => {
-    const session = await GenerationSession.start(skyModel(), "The sky");
+    const session = await GenerationSession.start(skyModel(), "The sky", { temperature: 1 });
 
     await session.generate(1);
 
@@ -51,7 +51,7 @@ describe("GenerationSession", () => {
   });
 
   it("marks the chosen Candidate, with its probability", async () => {
-    const session = await GenerationSession.start(skyModel(), "The sky");
+    const session = await GenerationSession.start(skyModel(), "The sky", { temperature: 1, random: () => 0 });
 
     await session.generate(1);
 
@@ -115,5 +115,70 @@ describe("GenerationSession", () => {
     await session.generate(1);
 
     expect(session.steps[0]!.candidates).toHaveLength(10);
+  });
+});
+
+/** A random source that always returns `value`, so sampling is repeatable. */
+function fixedRandom(value: number): () => number {
+  return () => value;
+}
+
+describe("GenerationSession temperature", () => {
+  it("at temperature 1, samples the chosen Candidate by its probability", async () => {
+    const session = await GenerationSession.start(skyModel(), "The sky", {
+      temperature: 1,
+      random: fixedRandom(0.95), // Past " is" (0.6) and " was" (0.3), into " blue" (0.1).
+    });
+
+    await session.generate(1);
+
+    expect(session.steps[0]!.chosen.token.text).toBe(" blue");
+    expect(session.steps[0]!.chosen.probability).toBeCloseTo(0.1);
+  });
+
+  it("at temperature 0, always picks the top Candidate, which gets all the probability", async () => {
+    const session = await GenerationSession.start(skyModel(), "The sky", {
+      temperature: 0,
+      random: fixedRandom(0.99),
+    });
+
+    await session.generate(2);
+
+    expect(contextText(session)).toBe("The sky is blue");
+    expect(session.steps[0]!.candidates.map((candidate) => candidate.token.text)).toEqual([" is", " was", " blue"]);
+    expect(session.steps[0]!.candidates.map((candidate) => candidate.probability)).toEqual([1, 0, 0]);
+  });
+
+  it("below 1, sharpens the Candidates' probabilities toward the top one", async () => {
+    const session = await GenerationSession.start(skyModel(), "The sky", { temperature: 0.5 });
+
+    await session.generate(1);
+
+    // At 0.5 each probability is squared, then renormalized: 0.36, 0.09, 0.01 over 0.46.
+    expect(session.steps[0]!.candidates.map((candidate) => candidate.probability)).toEqual([
+      expect.closeTo(0.7826),
+      expect.closeTo(0.1957),
+      expect.closeTo(0.0217),
+    ]);
+  });
+
+  it("a new temperature applies from the next Generation step", async () => {
+    const session = await GenerationSession.start(skyModel(), "The sky", {
+      temperature: 0,
+      random: fixedRandom(0.95),
+    });
+    await session.generate(1);
+
+    session.changeTemperature(1);
+    await session.generate(1);
+
+    expect(contextText(session)).toBe("The sky is."); // 0.95 lands past " blue" (0.7) and " grey" (0.2).
+    expect(session.steps[0]!.chosen.probability).toBe(1);
+  });
+
+  it("refuses a negative temperature", async () => {
+    const session = await GenerationSession.start(skyModel(), "The sky");
+
+    expect(() => session.changeTemperature(-0.1)).toThrow("expected a temperature of 0 or more, got -0.1");
   });
 });

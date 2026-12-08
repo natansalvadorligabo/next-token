@@ -1,5 +1,6 @@
 import type { Model, Token } from "../model/model";
 import { mostLikelyTokens } from "./next-token-distribution";
+import { sampleByProbability, type RandomSource } from "./sampling";
 
 /** How many Candidates each Generation step keeps for display. */
 const CANDIDATE_COUNT = 10;
@@ -30,6 +31,13 @@ export type GenerationEvent =
 
 export type GenerationListener = (event: GenerationEvent) => void;
 
+export interface GenerationOptions {
+  /** How freely Tokens are picked: 0 always takes the top Candidate; higher flattens the odds. Default 0. */
+  readonly temperature?: number;
+  /** Where sampling draws its randomness. Default `Math.random`. */
+  readonly random?: RandomSource;
+}
+
 /**
  * Owns the Context and the history of Generation steps, and runs steps against a Model.
  *
@@ -42,11 +50,17 @@ export class GenerationSession {
   private readonly history: GenerationStep[] = [];
   private readonly listeners = new Set<GenerationListener>();
 
+  private readonly random: RandomSource;
+  private temperature: number;
+
   private constructor(
     private readonly model: Model,
     seed: readonly Token[],
+    options: GenerationOptions,
   ) {
     this.tokens = [...seed];
+    this.random = options.random ?? Math.random;
+    this.temperature = validTemperature(options.temperature ?? 0);
   }
 
   /**
@@ -54,8 +68,8 @@ export class GenerationSession {
    *
    * @example const session = await GenerationSession.start(model, seedText("en"));
    */
-  static async start(model: Model, seedText: string): Promise<GenerationSession> {
-    return new GenerationSession(model, await model.tokenize(seedText));
+  static async start(model: Model, seedText: string, options: GenerationOptions = {}): Promise<GenerationSession> {
+    return new GenerationSession(model, await model.tokenize(seedText), options);
   }
 
   /** Everything the model sees: the seed Tokens followed by every generated Token. */
@@ -66,6 +80,16 @@ export class GenerationSession {
   /** Every Generation step so far, oldest first. */
   get steps(): readonly GenerationStep[] {
     return this.history;
+  }
+
+  /**
+   * Sets how freely the following Generation steps pick: 0 always takes the top Candidate,
+   * 1 keeps the model's own odds, higher flattens them. Steps already taken keep theirs.
+   *
+   * @example session.changeTemperature(0.7);
+   */
+  changeTemperature(temperature: number): void {
+    this.temperature = validTemperature(temperature);
   }
 
   /**
@@ -104,18 +128,27 @@ export class GenerationSession {
       this.tokens.map((token) => token.id),
       signal,
     );
-    const ranked = mostLikelyTokens(logits, CANDIDATE_COUNT);
+    const ranked = mostLikelyTokens(logits, CANDIDATE_COUNT, this.temperature);
     const texts = await this.model.tokenTexts(ranked.map((entry) => entry.id));
     const candidates = ranked.map((entry, i) => ({
       token: { id: entry.id, text: texts[i] ?? "" },
       probability: entry.probability,
     }));
-    const chosen = candidates[0];
-    if (!chosen) throw new Error("expected the model to give some Token a probability, got none");
+    if (candidates.length === 0) throw new Error("expected the model to give some Token a probability, got none");
+    // Draw only among the shown Candidates (top-k), so the pick is always a bar the visitor
+    // can see, and a high temperature can't reach the ~150k-entry tail of junk Tokens.
+    const chosen = sampleByProbability(candidates, this.random);
     signal?.throwIfAborted();
     const step = { chosen, candidates };
     this.tokens.push(chosen.token);
     this.history.push(step);
     this.emit({ type: "step", step });
   }
+}
+
+function validTemperature(temperature: number): number {
+  if (!(temperature >= 0 && Number.isFinite(temperature))) {
+    throw new Error(`expected a temperature of 0 or more, got ${temperature}`);
+  }
+  return temperature;
 }
