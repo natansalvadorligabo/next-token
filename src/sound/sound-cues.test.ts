@@ -4,7 +4,7 @@ import { GenerationSession, type GenerationEvent } from "../generation/generatio
 import { NextTokenDistribution } from "../generation/next-token-distribution";
 import { KnobGesture } from "../knob/knob-gesture";
 import { FakeModel } from "../model/fake-model";
-import { SoundCues, tickPitch, type SoundCue, type Synth } from "./sound-cues";
+import { SoundCues, chimePitch, type SoundCue, type Synth } from "./sound-cues";
 
 /** Records every cue it was asked to play, instead of making sound. */
 class SpySynth implements Synth {
@@ -39,7 +39,7 @@ function skyModel(): FakeModel {
 }
 
 describe("SoundCues", () => {
-  it("each Generation step plays a tick carrying the model's own probability, even at temperature 0", async () => {
+  it("each Generation step plays a chime carrying the model's own probability, even at temperature 0", async () => {
     const synth = new SpySynth();
     const clock = new StubClock();
     const cues = new SoundCues(synth, { now: clock.now });
@@ -52,11 +52,11 @@ describe("SoundCues", () => {
 
     await session.generate(2);
 
-    const ticks = synth.cues.filter((cue) => cue.type === "tick");
-    expect(ticks.map((tick) => tick.probability)).toEqual([expect.closeTo(0.6), expect.closeTo(0.7)]);
+    const chimes = synth.cues.filter((cue) => cue.type === "step-chime");
+    expect(chimes.map((chime) => chime.probability)).toEqual([expect.closeTo(0.6), expect.closeTo(0.7)]);
   });
 
-  it("a confident Token ticks higher than an uncertain one", () => {
+  it("a confident Token chimes higher than an uncertain one", () => {
     const synth = new SpySynth();
     const clock = new StubClock();
     const cues = new SoundCues(synth, { now: clock.now });
@@ -65,22 +65,22 @@ describe("SoundCues", () => {
     clock.advance(1000);
     cues.hearGeneration(stepWithProbability(0.2));
 
-    const [confident, uncertain] = synth.cues.filter((cue) => cue.type === "tick");
+    const [confident, uncertain] = synth.cues.filter((cue) => cue.type === "step-chime");
     expect(confident!.frequency).toBeGreaterThan(uncertain!.frequency);
   });
 
-  it("skips ticks that come too close together, so fast generation stays calm", () => {
+  it("skips chimes that come too close together, so fast generation stays calm", () => {
     const synth = new SpySynth();
     const clock = new StubClock();
-    const cues = new SoundCues(synth, { now: clock.now, minTickGap: 80 });
+    const cues = new SoundCues(synth, { now: clock.now, minChimeGap: 80 });
 
     for (let i = 0; i < 8; i++) {
       cues.hearGeneration(stepWithProbability(0.5));
       clock.advance(20); // 50 Tokens per second
     }
 
-    // Steps arrive at 0, 20, ..., 140 ms: only those at 0 and 80 ms get a tick.
-    expect(synth.cues.filter((cue) => cue.type === "tick")).toHaveLength(2);
+    // Steps arrive at 0, 20, ..., 140 ms: only those at 0 and 80 ms get a chime.
+    expect(synth.cues.filter((cue) => cue.type === "step-chime")).toHaveLength(2);
   });
 
   it("dragging the knob plays a charging tone that follows the drag and ends on release", () => {
@@ -149,7 +149,7 @@ describe("SoundCues", () => {
       cues.changeMuted(false);
       cues.hearGeneration(stepWithProbability(1));
 
-      expect(synth.cues).toEqual([{ type: "unmute" }, { type: "tick", probability: 1, frequency: 880 }]);
+      expect(synth.cues).toEqual([{ type: "unmute" }, { type: "step-chime", probability: 1, frequency: 880 }]);
     });
   });
 
@@ -201,7 +201,7 @@ describe("SoundCues", () => {
 });
 
 describe("SoundCues hearing the pointer", () => {
-  it("hovering a generated Token replays its tick's pitch, from where it sits on screen", () => {
+  it("hovering a generated Token replays its chime's pitch, from where it sits on screen", () => {
     const synth = new SpySynth();
     const cues = new SoundCues(synth);
 
@@ -256,7 +256,7 @@ describe("SoundCues hearing the pointer", () => {
     expect(strong).toBeGreaterThan(weak!);
   });
 
-  it("a seed Token, with no probability or Influence, gets an unpitched tick", () => {
+  it("a seed Token, with no probability or Influence, gets an unpitched tap", () => {
     const synth = new SpySynth();
     const cues = new SoundCues(synth);
 
@@ -332,7 +332,7 @@ describe("SoundCues hearing Influence arrive", () => {
     cues.hearInfluence([0.2, undefined, 1]); // re-rendered for another reason
 
     expect(synth.cues).toEqual([
-      { type: "influence", strength: 0.2, frequency: tickPitch(0.2) },
+      { type: "influence", strength: 0.2, frequency: chimePitch(0.2) },
       { type: "influence", strength: 1, frequency: 880 },
     ]);
   });
@@ -346,7 +346,7 @@ describe("SoundCues hearing Influence arrive", () => {
     clock.advance(10);
     cues.hearInfluence([0.1, 0.6, 0.3, 0.9]);
 
-    expect(synth.cues).toEqual([{ type: "influence", strength: 0.6, frequency: tickPitch(0.6) }]);
+    expect(synth.cues).toEqual([{ type: "influence", strength: 0.6, frequency: chimePitch(0.6) }]);
   });
 
   it("shading cleared and measured again for another Token plays again; nothing while muted", () => {
@@ -367,16 +367,16 @@ describe("SoundCues hearing Influence arrive", () => {
   });
 });
 
-describe("tickPitch", () => {
+describe("chimePitch", () => {
   it("spans two octaves of A, from A3 for an unlikely Token to A5 for a certain one", () => {
-    expect(tickPitch(0)).toBeCloseTo(220);
-    expect(tickPitch(0.5)).toBeCloseTo(440);
-    expect(tickPitch(1)).toBeCloseTo(880);
+    expect(chimePitch(0)).toBeCloseTo(220);
+    expect(chimePitch(0.5)).toBeCloseTo(440);
+    expect(chimePitch(1)).toBeCloseTo(880);
   });
 
-  it("snaps to the A minor pentatonic scale, so any run of ticks sounds consonant", () => {
+  it("snaps to the A minor pentatonic scale, so any run of chimes sounds consonant", () => {
     // 0.1 of the way is the second note of the scale: C4, three semitones above A3.
-    expect(tickPitch(0.1)).toBeCloseTo(261.63, 1);
+    expect(chimePitch(0.1)).toBeCloseTo(261.63, 1);
   });
 });
 

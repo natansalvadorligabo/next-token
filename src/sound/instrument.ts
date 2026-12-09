@@ -4,8 +4,8 @@ const LOWPASS_HZ = 2_800;
 const MASTER_GAIN = 0.8;
 /** Fade-in time for a tone: long enough to never click, short enough to feel instant. */
 const TONE_ATTACK_SECONDS = 0.008;
-/** Fade-in time for a noise tick: a soft "tk", still rounded enough not to pop. */
-const TICK_ATTACK_SECONDS = 0.002;
+/** Fade-in time for a noise tap: a soft "tk", still rounded enough not to pop. */
+const TAP_ATTACK_SECONDS = 0.002;
 /** Eight time constants of an exponential decay leave ~0.03% of the level: stopping then is inaudible. */
 const DECAY_TIME_CONSTANTS = 8;
 /** Beyond this many sounding voices new ones are dropped, so a flurry of cues can't pile up. */
@@ -14,7 +14,7 @@ const MAX_VOICES = 24;
 const ROOM_RETURN = 0.5;
 /** Length of the synthetic room's echo. */
 const ROOM_SECONDS = 1.2;
-/** Length of the shared white noise every tick reads a random slice of. */
+/** Length of the shared white noise every tap reads a random slice of. */
 const NOISE_SECONDS = 1;
 
 /** One short note. Times are in seconds; `delay` counts from now. */
@@ -34,8 +34,8 @@ export interface ToneSpec {
   readonly shimmer?: number;
 }
 
-/** A short burst of band-passed noise: a tick, or with `glideTo` a breath that sweeps. */
-export interface TickSpec {
+/** A short burst of band-passed noise: a tap, or with `glideTo` a breath that sweeps. */
+export interface TapSpec {
   /** Centre of the band, in hertz. */
   readonly frequency: number;
   readonly peak: number;
@@ -51,7 +51,7 @@ export interface TickSpec {
 }
 
 /**
- * The building blocks every cue is made of, on the Web Audio API: short tones and noise ticks
+ * The building blocks every cue is made of, on the Web Audio API: short tones and noise taps
  * under click-free envelopes (linear attack, exponential fade), placed in stereo, with a send
  * to a small dark room, all through a gentle limiter. At most 24 voices sound at once.
  *
@@ -88,9 +88,9 @@ export class Instrument {
     this.run(sources, start, end);
   }
 
-  tick(spec: TickSpec): void {
+  tap(spec: TapSpec): void {
     if (this.sounding >= MAX_VOICES) return;
-    const attack = spec.attack ?? TICK_ATTACK_SECONDS;
+    const attack = spec.attack ?? TAP_ATTACK_SECONDS;
     const { start, end } = this.timesOf(spec.delay, attack, spec.decay);
     // Looped, so a long breath never runs off the end of the noise.
     const source = new AudioBufferSourceNode(this.context, { buffer: this.noise, loop: true });
@@ -101,9 +101,9 @@ export class Instrument {
     }
     const level = this.envelope(spec.peak, start, attack, spec.decay);
     source.connect(band).connect(level);
-    // Ticks skip the tone lowpass, which would dull them; the band already keeps them soft.
+    // Taps skip the tone lowpass, which would dull them; the band already keeps them soft.
     this.place(level, this.master, spec.pan, spec.wet);
-    // A random slice of the noise, so repeated ticks never sound identical.
+    // A random slice of the noise, so repeated taps never sound identical.
     this.run([source], start, end, Math.random() * NOISE_SECONDS);
   }
 

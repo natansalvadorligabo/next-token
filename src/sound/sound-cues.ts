@@ -13,46 +13,46 @@ const SWEEP_LEVEL = 0.35;
 /** Influence results closer together than this share one blip, so a rush of results never bursts. */
 const MIN_INFLUENCE_GAP_MS = 60;
 
-/** The lowest tick, for a Token the model barely considered: A3. */
-const LOWEST_TICK_HZ = 220;
+/** The lowest chime, for a Token the model barely considered: A3. */
+const LOWEST_CHIME_HZ = 220;
 /** Semitones above A3 of the A minor pentatonic scale over two octaves, up to A5. */
 const PENTATONIC_STEPS = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24] as const;
 
 /**
- * The pitch of a Generation step's tick, in hertz: higher the more confident the model was.
- * Snapped to a pentatonic scale, so a fast run of ticks sounds like a melody, not a siren.
+ * The pitch of a Generation step's chime, in hertz: higher the more confident the model was.
+ * Snapped to a pentatonic scale, so a fast run of chimes sounds like a melody, not a siren.
  *
- * @example tickPitch(1) // 880 (A5); tickPitch(0) // 220 (A3)
+ * @example chimePitch(1) // 880 (A5); chimePitch(0) // 220 (A3)
  */
-export function tickPitch(probability: number): number {
+export function chimePitch(probability: number): number {
   const clamped = Math.min(1, Math.max(0, probability));
   const semitones = PENTATONIC_STEPS[Math.round(clamped * (PENTATONIC_STEPS.length - 1))] ?? 0;
-  return LOWEST_TICK_HZ * 2 ** (semitones / 12);
+  return LOWEST_CHIME_HZ * 2 ** (semitones / 12);
 }
 
 /**
  * A sound the app asks for; a Synth decides how it actually sounds.
- * - `tick`: one Generation step; `frequency` comes from `tickPitch(probability)`.
+ * - `step-chime`: one Generation step; `frequency` comes from `chimePitch(probability)`.
  * - `charge`: start or bend the held charging tone; `fraction` (0 to 1) is how far the knob is dragged.
  * - `charge-end`: fade the charging tone out.
  * - `meter`: the context bar's colour reached `colourProgress` (a quarter step, 1 = red).
  * - `hover`: the pointer entered a Token, Candidate or control.
- * - `select`: a generated Token was picked; `frequency` is its tick's pitch.
- * - `force`: a Candidate became a Forced token; `frequency` is the Candidate's tick pitch.
+ * - `select`: a generated Token was picked; `frequency` is its chime's pitch.
+ * - `force`: a Candidate became a Forced token; `frequency` is the Candidate's chime pitch.
  * - `noise`: a Noise block was added or removed.
  * - `theme`, `language`: the header toggles.
  * - `unmute`: sound just came back on.
  * - `influence`: a word's Influence was just measured; `strength` (0 to 1) is its shading.
  */
 export type SoundCue =
-  | { readonly type: "tick"; readonly probability: number; readonly frequency: number }
+  | { readonly type: "step-chime"; readonly probability: number; readonly frequency: number }
   | { readonly type: "charge"; readonly fraction: number }
   | { readonly type: "charge-end" }
   | { readonly type: "meter"; readonly colourProgress: number }
   | {
       readonly type: "hover";
       readonly target: HoverTarget;
-      /** The note to play; absent for something without a probability, which gets a soft unpitched tick. */
+      /** The note to play; absent for something without a probability, which gets a soft unpitched tap. */
       readonly frequency?: number;
       /** 0 to 1: softer when the pointer sweeps fast. */
       readonly level: number;
@@ -102,10 +102,10 @@ export interface SoundCuesOptions {
   /** Current time in milliseconds. Default `performance.now`. */
   readonly now?: () => number;
   /**
-   * Shortest time between two ticks, in milliseconds; steps that come sooner stay silent.
-   * Default 70 (at most ~14 ticks per second), so 20+ Tokens per second doesn't buzz.
+   * Shortest time between two chimes, in milliseconds; steps that come sooner stay silent.
+   * Default 70 (at most ~14 chimes per second), so 20+ Tokens per second doesn't buzz.
    */
-  readonly minTickGap?: number;
+  readonly minChimeGap?: number;
   /**
    * Shortest time between two hover cues, in milliseconds; hovers that come sooner stay silent.
    * Default 45, so sweeping across a line of Tokens sounds like a glissando, not a burst.
@@ -124,9 +124,9 @@ export interface SoundCuesOptions {
  */
 export class SoundCues {
   private readonly now: () => number;
-  private readonly minTickGap: number;
+  private readonly minChimeGap: number;
   private readonly minHoverGap: number;
-  private lastTickAt = -Infinity;
+  private lastChimeAt = -Infinity;
   private lastHoverAt = -Infinity;
   private lastInfluenceAt = -Infinity;
   private shaded: readonly (number | undefined)[] = [];
@@ -139,23 +139,23 @@ export class SoundCues {
     options: SoundCuesOptions = {},
   ) {
     this.now = options.now ?? (() => performance.now());
-    this.minTickGap = options.minTickGap ?? 70;
+    this.minChimeGap = options.minChimeGap ?? 70;
     this.minHoverGap = options.minHoverGap ?? 45;
     this.muted = options.muted ?? false;
   }
 
   /**
-   * A Generation step plays a tick for its chosen Token, unless the last tick was too recent.
+   * A Generation step plays a chime for its chosen Token, unless the last chime was too recent.
    * Pitched by the model's own probability, so it carries the model's confidence at any
    * temperature, even at 0 where every chosen Token's bar shows 100%.
    */
   hearGeneration(event: GenerationEvent): void {
     if (event.type !== "step" || this.muted) return;
     const now = this.now();
-    if (now - this.lastTickAt < this.minTickGap) return;
-    this.lastTickAt = now;
+    if (now - this.lastChimeAt < this.minChimeGap) return;
+    this.lastChimeAt = now;
     const probability = event.step.chosen.modelProbability;
-    this.synth.play({ type: "tick", probability, frequency: tickPitch(probability) });
+    this.synth.play({ type: "step-chime", probability, frequency: chimePitch(probability) });
   }
 
   /** Dragging the knob holds a charging tone that follows the drag; leaving the drag ends it. */
@@ -189,7 +189,7 @@ export class SoundCues {
     this.lastHoverAt = now;
     const level = Math.max(SWEEP_LEVEL, Math.min(1, gap / RELAXED_HOVER_GAP_MS));
     const pitchedBy = hover.influence ?? hover.probability;
-    const frequency = pitchedBy === undefined ? undefined : tickPitch(pitchedBy);
+    const frequency = pitchedBy === undefined ? undefined : chimePitch(pitchedBy);
     this.synth.play({ type: "hover", target: hover.target, ...(frequency !== undefined && { frequency }), level, pan: hover.pan });
   }
 
@@ -210,7 +210,7 @@ export class SoundCues {
     if (now - this.lastInfluenceAt < MIN_INFLUENCE_GAP_MS) return;
     this.lastInfluenceAt = now;
     const strength = Math.max(...newlyShaded);
-    this.synth.play({ type: "influence", strength, frequency: tickPitch(strength) });
+    this.synth.play({ type: "influence", strength, frequency: chimePitch(strength) });
   }
 
   /**
@@ -253,9 +253,9 @@ export class SoundCues {
 function cueFor(interaction: Interaction): SoundCue {
   switch (interaction.type) {
     case "select-token":
-      return { type: "select", frequency: tickPitch(interaction.probability), pan: interaction.pan };
+      return { type: "select", frequency: chimePitch(interaction.probability), pan: interaction.pan };
     case "force-candidate":
-      return { type: "force", frequency: tickPitch(interaction.probability), pan: interaction.pan };
+      return { type: "force", frequency: chimePitch(interaction.probability), pan: interaction.pan };
     case "add-noise":
     case "remove-noise":
       return { type: "noise", added: interaction.type === "add-noise" };
