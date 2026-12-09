@@ -135,6 +135,23 @@ describe("GenerationController", () => {
     expect(view.candidates?.chosen.token.text).toBe(" is");
   });
 
+  it("moving the temperature redraws the Candidate bars of the step on screen at the new temperature", async () => {
+    const view = new SpyGenerationView();
+    const controller = new GenerationController(skyModel(), view, undefined, { temperature: 0 });
+    await controller.showSeed("The sky");
+    await controller.loadModel();
+    await controller.generateOneToken();
+    expect(view.candidates?.candidates.map((candidate) => candidate.probability)).toEqual([1, 0]);
+
+    controller.changeTemperature(1);
+
+    expect(view.candidates?.candidates.map((candidate) => candidate.probability)).toEqual([
+      expect.closeTo(0.8),
+      expect.closeTo(0.2),
+    ]);
+    expect(view.candidates?.chosen.token.text).toBe(" is");
+  });
+
   it("a drag to N Tokens runs N Generation steps, showing each Token as it arrives", async () => {
     const view = new SpyGenerationView();
     const controller = new GenerationController(skyModel(), view);

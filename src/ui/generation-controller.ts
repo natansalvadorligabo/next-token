@@ -1,6 +1,7 @@
 import type { ContextMeter } from "../context-meter/context-meter";
 import {
   GenerationSession,
+  stepAtTemperature,
   type Candidate,
   type GenerationListener,
   type GenerationOptions,
@@ -252,13 +253,16 @@ export class GenerationController {
   }
 
   /**
-   * Sets the temperature for the following Generation steps, in this session and any later one.
+   * Sets the temperature for the following Generation steps, in this session and any later one,
+   * and redraws the Candidate bars of the step on screen at it (spec #1, story 27).
    *
    * @example temperatureSlider.oninput = () => controller.changeTemperature(slider.valueAsNumber);
    */
   changeTemperature(temperature: number): void {
-    this.session?.changeTemperature(temperature);
     this.options = { ...this.options, temperature };
+    if (!this.session) return;
+    this.session.changeTemperature(temperature);
+    this.showSelectedCandidates(this.session);
   }
 
   /**
@@ -351,10 +355,15 @@ export class GenerationController {
     );
     this.view.showNoiseEffect(this.noiseEffect);
     this.view.showContext(contextPieces(session, seedText, this.shades));
-    const selected = this.selectedStep;
-    this.view.showCandidates(selected === undefined ? undefined : session.steps[selected]);
-    this.view.showSelectedStep(selected);
+    this.showSelectedCandidates(session);
+    this.view.showSelectedStep(this.selectedStep);
     this.meter?.measure(session.context.length);
+  }
+
+  /** The selected step's Candidates, their bars at the temperature now set. */
+  private showSelectedCandidates(session: GenerationSession): void {
+    const step = this.selectedStep === undefined ? undefined : session.steps[this.selectedStep];
+    this.view.showCandidates(step && stepAtTemperature(step, session.currentTemperature));
   }
 }
 
