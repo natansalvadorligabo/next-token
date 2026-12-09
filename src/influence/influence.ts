@@ -18,12 +18,17 @@ export interface PieceInfluence {
   readonly influence: number;
   /** The chosen Token's probability with the whole Context. */
   readonly chosenProbability: number;
+  /** The chosen Token's probability with every Noise block removed; only when the Context holds Noise. */
+  readonly chosenProbabilityWithoutNoise?: number;
 }
 
 /**
  * Influence by occlusion: for each Piece of the Context, the drop in the chosen Token's
- * probability when that Piece is removed. Results arrive one Piece at a time, in Context
- * order, from background-priority requests, so a generation is never kept waiting.
+ * probability when that Piece is removed. Results arrive one Piece at a time from
+ * background-priority requests, so a generation is never kept waiting. The words nearest the
+ * chosen Token come first, since they usually weigh most and sit where the visitor clicked;
+ * Noise blocks come last, nearest first. With Noise, one extra pass on the Context without
+ * any Noise runs first: it is short, and it gives the headline "with vs without Noise".
  * Probabilities are the model's own (temperature 1), whatever temperature picked the Token.
  * Aborting `signal` ends the iteration with the abort reason.
  *
@@ -36,17 +41,31 @@ export async function* measureInfluence(
   signal?: AbortSignal,
 ): AsyncIterable<PieceInfluence> {
   const ids = request.context.map((token) => token.id);
-  const probabilityWithout = async (piece?: Piece): Promise<number> => {
-    const occluded = piece ? [...ids.slice(0, piece.start), ...ids.slice(piece.end)] : ids;
-    const logits = await model.nextTokenLogits(occluded, signal, "background");
+  const probabilityWithout = async (removed: readonly Piece[]): Promise<number> => {
+    const kept = ids.filter((_, i) => !removed.some((piece) => i >= piece.start && i < piece.end));
+    const logits = await model.nextTokenLogits(kept, signal, "background");
     signal?.throwIfAborted();
     return probabilityOf(request.chosen, logits);
   };
-  const chosenProbability = await probabilityWithout();
-  for (const piece of request.pieces(request.context)) {
-    const influence = chosenProbability - (await probabilityWithout(piece));
-    yield { piece, influence, chosenProbability };
+  const pieces = measurementOrder(request.pieces(request.context));
+  const noise = pieces.filter((piece) => piece.noiseBlock !== undefined);
+  const chosenProbability = await probabilityWithout([]);
+  const withoutNoise = noise.length > 0 && noise.length < pieces.length ? await probabilityWithout(noise) : undefined;
+  for (const piece of pieces) {
+    const influence = chosenProbability - (await probabilityWithout([piece]));
+    yield {
+      piece,
+      influence,
+      chosenProbability,
+      ...(withoutNoise !== undefined && { chosenProbabilityWithoutNoise: withoutNoise }),
+    };
   }
+}
+
+/** The Pieces nearest the chosen Token first, with Noise blocks after every other Piece. */
+function measurementOrder(pieces: readonly Piece[]): Piece[] {
+  const isNoise = (piece: Piece): number => (piece.noiseBlock === undefined ? 0 : 1);
+  return [...pieces].sort((a, b) => isNoise(a) - isNoise(b) || b.start - a.start);
 }
 
 /** The softmax probability of Token `id`, in one pass over a vocabulary of ~150k logits. */

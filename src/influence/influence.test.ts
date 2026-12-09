@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { FakeModel } from "../model/fake-model";
 import type { Model, RequestPriority, TokenId } from "../model/model";
-import { measureInfluence, type PieceInfluence } from "./influence";
-import { wordPieces } from "./pieces";
+import { measureInfluence, type InfluenceRequest, type PieceInfluence } from "./influence";
+import { influencePieces, wordPieces } from "./pieces";
 
 /** " blue" depends on " sky": likely with it, unlikely without it. " The" barely matters. */
 function skyModel(): FakeModel {
@@ -35,14 +35,14 @@ describe("measureInfluence", () => {
     expect(results.find((result) => result.piece.text === " is")?.influence).toBeCloseTo(0);
   });
 
-  it("reports the chosen Token's probability with the whole Context alongside each result", async () => {
+  it("measures the words nearest the chosen Token first, reporting its probability with the whole Context alongside each", async () => {
     const model = skyModel();
     const context = await model.tokenize("The sky is");
     const [blue] = await model.tokenize(" blue");
 
     const results = await collect(measureInfluence(model, { context, chosen: blue!.id, pieces: wordPieces }));
 
-    expect(results.map((result) => result.piece.text)).toEqual(["The", " sky", " is"]);
+    expect(results.map((result) => result.piece.text)).toEqual([" is", " sky", "The"]);
     expect(results.every((result) => Math.abs(result.chosenProbability - 0.85) < 1e-6)).toBe(true);
   });
 
@@ -70,6 +70,60 @@ describe("measureInfluence", () => {
 
     await expect(measuring).rejects.toThrow();
     expect(seen).toHaveLength(1);
+  });
+});
+
+/** " blue" depends on " sky"; each " noise" Token in the Context makes it a little less likely. */
+function noisySkyModel(): FakeModel {
+  return new FakeModel({
+    vocabulary: [" noise", "The", " sky", " is", " blue", " green"],
+    nextProbabilities: (context) => {
+      const noise = context.filter((text) => text === " noise").length;
+      const blue = (context.includes(" sky") ? 0.8 : 0.1) - 0.1 * noise;
+      return { " blue": blue, " green": 1 - blue };
+    },
+  });
+}
+
+describe("measureInfluence with Noise", () => {
+  async function noisyRequest(model: FakeModel): Promise<InfluenceRequest> {
+    const first = await model.tokenize(" noise");
+    const second = await model.tokenize(" noise noise");
+    const seed = await model.tokenize("The sky is");
+    const [blue] = await model.tokenize(" blue");
+    const noiseBlocks = [
+      { id: 1, tokens: first },
+      { id: 2, tokens: second },
+    ];
+    return { context: [...first, ...second, ...seed], chosen: blue!.id, pieces: influencePieces(noiseBlocks) };
+  }
+
+  it("measures each Noise block as one piece, after the seed's words", async () => {
+    const model = noisySkyModel();
+
+    const results = await collect(measureInfluence(model, await noisyRequest(model)));
+
+    expect(results.map((result) => result.piece.noiseBlock)).toEqual([undefined, undefined, undefined, 2, 1]);
+    const second = results.find((result) => result.piece.noiseBlock === 2);
+    expect(second?.influence).toBeCloseTo(0.5 - 0.7); // Removing it makes " blue" more likely.
+  });
+
+  it("reports the chosen Token's probability without any Noise alongside each result", async () => {
+    const model = noisySkyModel();
+
+    const results = await collect(measureInfluence(model, await noisyRequest(model)));
+
+    expect(results[0]?.chosenProbability).toBeCloseTo(0.5);
+    expect(results.every((result) => Math.abs(result.chosenProbabilityWithoutNoise! - 0.8) < 1e-6)).toBe(true);
+  });
+
+  it("has no probability without Noise when the Context holds none", async () => {
+    const model = skyModel();
+    const context = await model.tokenize("The sky is");
+
+    const results = await collect(measureInfluence(model, { context, chosen: 3, pieces: influencePieces([]) }));
+
+    expect(results.every((result) => result.chosenProbabilityWithoutNoise === undefined)).toBe(true);
   });
 });
 
