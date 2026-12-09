@@ -144,13 +144,17 @@ export class SoundCues {
     this.muted = options.muted ?? false;
   }
 
-  /** A Generation step plays a tick for its chosen Token, unless the last tick was too recent. */
+  /**
+   * A Generation step plays a tick for its chosen Token, unless the last tick was too recent.
+   * Pitched by the model's own probability, so it carries the model's confidence at any
+   * temperature, even at 0 where every chosen Token's bar shows 100%.
+   */
   hearGeneration(event: GenerationEvent): void {
     if (event.type !== "step" || this.muted) return;
     const now = this.now();
     if (now - this.lastTickAt < this.minTickGap) return;
     this.lastTickAt = now;
-    const { probability } = event.step.chosen;
+    const probability = event.step.chosen.modelProbability;
     this.synth.play({ type: "tick", probability, frequency: tickPitch(probability) });
   }
 

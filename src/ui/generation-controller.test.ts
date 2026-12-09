@@ -92,7 +92,7 @@ describe("GenerationController", () => {
     expect(view.context).toEqual([
       { text: "The", generated: false },
       { text: " sky", generated: false },
-      { text: " is", generated: true, stepIndex: 0, forced: false, probability: 1 },
+      { text: " is", generated: true, stepIndex: 0, forced: false, probability: expect.closeTo(0.8) },
     ]);
     expect(view.candidates?.chosen.token.text).toBe(" is");
     expect(view.knobEnabled).toBe(true);
@@ -426,7 +426,7 @@ describe("GenerationController Noise", () => {
     expect(view.context).toEqual([
       { text: "The", generated: false },
       { text: " sky", generated: false },
-      { text: " is", generated: true, stepIndex: 0, forced: false, probability: 1 },
+      { text: " is", generated: true, stepIndex: 0, forced: false, probability: expect.closeTo(0.8) },
     ]);
   });
 

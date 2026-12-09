@@ -39,12 +39,12 @@ function skyModel(): FakeModel {
 }
 
 describe("SoundCues", () => {
-  it("each Generation step plays a tick carrying the chosen Token's probability", async () => {
+  it("each Generation step plays a tick carrying the model's own probability, even at temperature 0", async () => {
     const synth = new SpySynth();
     const clock = new StubClock();
     const cues = new SoundCues(synth, { now: clock.now });
-    // Temperature 1 keeps the model's own odds; random 0 always draws the top Candidate.
-    const session = await GenerationSession.start(skyModel(), "The sky", { temperature: 1, random: () => 0 });
+    // At temperature 0 the chosen Token's bar shows 100%, but the pitch still carries the model's confidence.
+    const session = await GenerationSession.start(skyModel(), "The sky", { temperature: 0 });
     session.subscribe((event) => {
       clock.advance(100);
       cues.hearGeneration(event);
@@ -380,8 +380,9 @@ describe("tickPitch", () => {
   });
 });
 
-function stepWithProbability(probability: number): GenerationEvent {
-  const chosen = { token: { id: 0, text: "x" }, probability, modelProbability: probability };
+/** A step whose chosen Token the model gave `modelProbability`, shown at temperature 0. */
+function stepWithProbability(modelProbability: number): GenerationEvent {
+  const chosen = { token: { id: 0, text: "x" }, probability: 1, modelProbability };
   const distribution = NextTokenDistribution.fromLogits(Float32Array.of(0));
   return { type: "step", step: { chosen, candidates: [chosen], distribution } };
 }

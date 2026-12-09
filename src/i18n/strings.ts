@@ -50,7 +50,7 @@ const EN = {
     "Influence approximates Attention: how much the choice changes if this word disappears (a whole sentence in a long context, a whole block for Noise)",
   "influence.label": "Influence",
   "influence.unit": "pts",
-  "influence.noiseEffect": "Chosen token's probability:",
+  "influence.noiseEffect": "The model's own probability for the chosen token (before temperature):",
   "influence.withNoise": "with Noise",
   "influence.withoutNoise": "without Noise",
 } as const;
@@ -107,7 +107,7 @@ const PT_BR: Dictionary = {
     "Influência aproxima a atenção: o quanto a escolha muda se esta palavra sumir (uma frase inteira num context longo, um bloco inteiro de ruído)",
   "influence.label": "Influência",
   "influence.unit": "p.p.",
-  "influence.noiseEffect": "Probabilidade do token escolhido:",
+  "influence.noiseEffect": "Probabilidade que o próprio modelo dá ao token escolhido (antes da temperatura):",
   "influence.withNoise": "com ruído",
   "influence.withoutNoise": "sem ruído",
 };

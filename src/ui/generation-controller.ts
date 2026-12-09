@@ -391,7 +391,7 @@ function contextPieces(
       generated: true,
       stepIndex,
       forced: step.forced ?? false,
-      probability: step.chosen.probability,
+      probability: step.chosen.modelProbability,
       ...(influence && { influence }),
     };
   });

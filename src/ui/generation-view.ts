@@ -17,13 +17,19 @@ export interface ContextPiece {
   readonly stepIndex?: number;
   /** For a generated Token, whether it is a Forced token. */
   readonly forced?: boolean;
-  /** For a generated Token, the probability it had when chosen; its hover cue is pitched by it. */
+  /**
+   * For a generated Token, the model's own probability for it (temperature 1), whatever the
+   * temperature that picked it; its hover and click cues are pitched by it.
+   */
   readonly probability?: number;
   /** The Influence of this piece's word on the selected Token, once measured. */
   readonly influence?: InfluenceShade;
 }
 
-/** The chosen Token's probability with the whole Context and with every Noise block removed. */
+/**
+ * The chosen Token's probability with the whole Context and with every Noise block removed:
+ * the model's own probability (temperature 1), not the temperature-adjusted one in its bar.
+ */
 export interface NoiseEffect {
   readonly withNoise: number;
   readonly withoutNoise: number;
@@ -254,7 +260,8 @@ function candidateRow(candidate: Candidate, step: GenerationStep, actions: Gener
   }`;
   labelWith(pick, "candidates.force", actions.text);
   pick.dataset.sound = "candidate";
-  pick.dataset.probability = String(candidate.probability);
+  // The model's own probability, so its pitch carries confidence at any temperature, as a Token's does.
+  pick.dataset.probability = String(candidate.modelProbability);
   pick.addEventListener("click", () => actions.onForceCandidate(candidate));
   const text = document.createElement("span");
   text.className = "truncate font-mono whitespace-pre";
