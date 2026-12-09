@@ -4,7 +4,7 @@ import type { Language } from "../preferences/language";
 // Technical terms (token, backend, benchmark) stay in English in both languages, per spec #1.
 const EN = {
   "diagnostics.title": "Diagnostics",
-  "diagnostics.intro": "Checks how fast the model generates on this device.",
+  "diagnostics.intro": "Checks how fast a model generates on this device. The model picked here is also the one the app loads.",
   "diagnostics.back": "Back to the app",
   "diagnostics.model": "Model",
   "diagnostics.backend": "Backend",
@@ -23,7 +23,7 @@ type Dictionary = Record<DiagnosticsStringKey, string>;
 
 const PT_BR: Dictionary = {
   "diagnostics.title": "Diagnóstico",
-  "diagnostics.intro": "Verifica a velocidade com que o modelo gera neste dispositivo.",
+  "diagnostics.intro": "Verifica a velocidade com que um modelo gera neste dispositivo. O modelo escolhido aqui também é o que o app carrega.",
   "diagnostics.back": "Voltar ao app",
   "diagnostics.model": "Modelo",
   "diagnostics.backend": "Backend",
