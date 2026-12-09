@@ -4,7 +4,7 @@ import { ContextMeter } from "../context-meter/context-meter";
 import { FakeModel } from "../model/fake-model";
 import type { LoadProgress } from "../model/model";
 import { GenerationController } from "./generation-controller";
-import type { ContextPiece, GenerationView, NoiseBlockPiece } from "./generation-view";
+import type { ContextPiece, GenerationView, NoiseBlockPiece, NoiseEffect } from "./generation-view";
 
 /** Records what the controller asked the page to show. */
 class SpyGenerationView implements GenerationView {
@@ -45,6 +45,10 @@ class SpyGenerationView implements GenerationView {
   noiseBlocks: readonly NoiseBlockPiece[] = [];
   showNoiseBlocks(blocks: readonly NoiseBlockPiece[]): void {
     this.noiseBlocks = blocks;
+  }
+  noiseEffect: NoiseEffect | undefined;
+  showNoiseEffect(effect: NoiseEffect | undefined): void {
+    this.noiseEffect = effect;
   }
 }
 
@@ -529,5 +533,61 @@ describe("GenerationController Influence", () => {
 
     await controller.addNoise(" green");
     expect(shadedCount(view.context)).toBe(0);
+  });
+});
+
+/** " blue" depends on " sky"; each " noise" Token in the Context makes it a little less likely. */
+function noisySkyModel(): FakeModel {
+  return new FakeModel({
+    vocabulary: ["The", " sky", " is", " blue", " green", " noise"],
+    nextProbabilities: (context): Record<string, number> => {
+      const noise = context.filter((text) => text === " noise").length;
+      const blue = (context.includes(" sky") ? 0.8 : 0.1) - 0.05 * noise;
+      return { " blue": blue, " green": 1 - blue };
+    },
+  });
+}
+
+describe("GenerationController Influence with Noise", () => {
+  async function noisyController(view: SpyGenerationView): Promise<GenerationController> {
+    const controller = new GenerationController(noisySkyModel(), view, undefined, { temperature: 0 });
+    await controller.showSeed("The sky is");
+    await controller.loadModel();
+    await controller.addNoise(" noise");
+    await controller.addNoise(" noise noise");
+    await controller.generateOneToken(); // " blue"
+    return controller;
+  }
+
+  it("shades each Noise block as one piece by its Influence", async () => {
+    const view = new SpyGenerationView();
+    const controller = await noisyController(view);
+
+    await controller.selectStep(0);
+
+    const [first, second] = view.noiseBlocks;
+    expect(first?.influence?.value).toBeCloseTo(0.65 - 0.7);
+    expect(second?.influence?.value).toBeCloseTo(0.65 - 0.75);
+  });
+
+  it("shows the chosen Token's probability with and without the Noise", async () => {
+    const view = new SpyGenerationView();
+    const controller = await noisyController(view);
+
+    await controller.selectStep(0);
+
+    expect(view.noiseEffect?.withNoise).toBeCloseTo(0.65);
+    expect(view.noiseEffect?.withoutNoise).toBeCloseTo(0.8);
+  });
+
+  it("hides the probability without Noise and the Noise shading once a new generation starts", async () => {
+    const view = new SpyGenerationView();
+    const controller = await noisyController(view);
+    await controller.selectStep(0);
+
+    await controller.generateOneToken();
+
+    expect(view.noiseEffect).toBeUndefined();
+    expect(view.noiseBlocks.every((block) => block.influence === undefined)).toBe(true);
   });
 });

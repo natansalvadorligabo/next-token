@@ -1,9 +1,12 @@
 import type { StringKey } from "../i18n/strings";
+import { shadeByInfluence, type InfluenceShade } from "./influence-shading";
 
 /** A Noise block as the Context shows it: collapsed to one marked block, not ~1,000 Token outlines. */
 export interface NoiseBlockPiece {
   readonly id: number;
   readonly tokenCount: number;
+  /** The whole block's Influence on the selected Token, once measured. */
+  readonly influence?: InfluenceShade;
 }
 
 /**
@@ -36,6 +39,7 @@ export function noiseBlockElement(
   remove.textContent = "×";
   remove.addEventListener("click", () => onRemove(piece.id));
   block.append(name, count, unit, remove);
+  if (piece.influence) shadeByInfluence(block, piece.influence, text);
   return block;
 }
 

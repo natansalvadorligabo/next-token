@@ -3,8 +3,10 @@ import type { StringKey } from "../i18n/strings";
 import type { KnobGesture } from "../knob/knob-gesture";
 import type { LoadProgress } from "../model/model";
 import { bindKnob } from "./knob-view";
+import { shadeByInfluence, type InfluenceShade } from "./influence-shading";
 import { noiseBlockElement, type NoiseBlockPiece } from "./noise-view";
 
+export type { InfluenceShade } from "./influence-shading";
 export type { NoiseBlockPiece } from "./noise-view";
 
 /** A run of Context text, marked as generated or not. */
@@ -19,12 +21,10 @@ export interface ContextPiece {
   readonly influence?: InfluenceShade;
 }
 
-/** How a piece is shaded by Influence. */
-export interface InfluenceShade {
-  /** The drop in the chosen Token's probability without this word, from -1 to 1. */
-  readonly value: number;
-  /** How strongly to shade, 0 to 1: the drop as a share of the chosen Token's probability. */
-  readonly strength: number;
+/** The chosen Token's probability with the whole Context and with every Noise block removed. */
+export interface NoiseEffect {
+  readonly withNoise: number;
+  readonly withoutNoise: number;
 }
 
 export interface GenerationActions {
@@ -47,6 +47,8 @@ export interface GenerationView {
   showContext(pieces: readonly ContextPiece[]): void;
   /** The Noise blocks, shown ahead of the seed as they sit in the Context. */
   showNoiseBlocks(blocks: readonly NoiseBlockPiece[]): void;
+  /** How Noise changed the selected Token's probability; undefined hides it. */
+  showNoiseEffect(effect: NoiseEffect | undefined): void;
   showCandidates(step: GenerationStep | undefined): void;
   /** Marks the generated Token of the selected Generation step, if any. */
   showSelectedStep(stepIndex: number | undefined): void;
@@ -86,6 +88,12 @@ const VIEW_HTML = `
       </span>
     </p>
     <p id="influence-note" hidden class="mt-4 text-sm text-muted-foreground" data-i18n="influence.note"></p>
+    <p id="noise-effect" hidden class="mt-2 flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
+      <span data-i18n="influence.noiseEffect"></span>
+      <span><strong id="noise-effect-with" class="font-mono text-base text-foreground tabular-nums"></strong> <span data-i18n="influence.withNoise"></span></span>
+      <span aria-hidden="true">·</span>
+      <span><strong id="noise-effect-without" class="font-mono text-base text-foreground tabular-nums"></strong> <span data-i18n="influence.withoutNoise"></span></span>
+    </p>
   </section>
   <section class="rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
     <h2 class="mb-1 text-sm font-medium text-muted-foreground" data-i18n="candidates.title"></h2>
@@ -135,6 +143,7 @@ export function mountGenerationView(root: HTMLElement, actions: GenerationAction
       find("#noise-blocks").replaceChildren(
         ...blocks.map((block) => noiseBlockElement(block, actions.text, actions.onRemoveNoise)),
       ),
+    showNoiseEffect: (effect) => showNoiseEffect(find, effect),
     showContext: (pieces) => {
       find("#context").replaceChildren(...pieces.map((piece) => shadedByInfluence(contextSpan(piece, actions), piece, actions)));
       find("#influence-note").hidden = !pieces.some((piece) => piece.influence !== undefined);
@@ -201,15 +210,16 @@ function contextSpan(piece: ContextPiece, actions: GenerationActions): HTMLEleme
   return token;
 }
 
-/** Influence shading: one hue, stronger where removing the word hurts the chosen Token more. */
 function shadedByInfluence(element: HTMLElement, piece: ContextPiece, actions: GenerationActions): HTMLElement {
-  if (!piece.influence) return element;
-  const { value, strength } = piece.influence;
-  element.style.backgroundColor = `oklch(0.685 0.169 237.3 / ${(strength * 0.75).toFixed(3)})`;
-  // The exact value on hover. Not tagged for a language switch: that starts a new Context.
-  const points = (value * 100).toFixed(1);
-  element.title = `${actions.text("influence.label")}: ${points} ${actions.text("influence.unit")}`;
+  if (piece.influence) shadeByInfluence(element, piece.influence, actions.text);
   return element;
+}
+
+function showNoiseEffect(find: (selector: string) => HTMLElement, effect: NoiseEffect | undefined): void {
+  find("#noise-effect").hidden = effect === undefined;
+  if (!effect) return;
+  find("#noise-effect-with").textContent = `${(effect.withNoise * 100).toFixed(1)}%`;
+  find("#noise-effect-without").textContent = `${(effect.withoutNoise * 100).toFixed(1)}%`;
 }
 
 function showSelectedStep(context: HTMLElement, stepIndex: number | undefined): void {

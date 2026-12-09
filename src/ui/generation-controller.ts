@@ -6,9 +6,9 @@ import {
   type GenerationOptions,
 } from "../generation/generation-session";
 import { measureInfluence, type PieceInfluence } from "../influence/influence";
-import { wordPieces } from "../influence/pieces";
+import { influencePieces } from "../influence/pieces";
 import type { Model } from "../model/model";
-import type { ContextPiece, GenerationView, InfluenceShade } from "./generation-view";
+import type { ContextPiece, GenerationView, InfluenceShade, NoiseEffect } from "./generation-view";
 import { visibleTokenRuns } from "./visible-tokens";
 
 /**
@@ -40,6 +40,10 @@ export class GenerationController {
   private influenceStop: AbortController | undefined;
   /** The Influence shade of each Context Token measured so far, by its index in the Context. */
   private readonly shades = new Map<number, InfluenceShade>();
+  /** The Influence shade of each Noise block measured so far, by its id. */
+  private readonly noiseShades = new Map<number, InfluenceShade>();
+  /** The selected Token's probability with and without Noise, once measured. */
+  private noiseEffect: NoiseEffect | undefined;
 
   constructor(
     private readonly model: Model,
@@ -140,7 +144,10 @@ export class GenerationController {
     await this.run((signal) => session.forceCandidate(stepIndex, candidate, signal));
   }
 
-  /** Measures the Influence of each word before step `stepIndex`, showing each as it arrives. */
+  /**
+   * Measures the Influence of each Piece before step `stepIndex` (words, or sentences in a long
+   * Context, and each Noise block whole), showing each as it arrives.
+   */
   private async showInfluence(session: GenerationSession, stepIndex: number): Promise<void> {
     const stop = new AbortController();
     this.influenceStop = stop;
@@ -148,16 +155,26 @@ export class GenerationController {
     const request = {
       context: session.context.slice(0, promptLength + stepIndex),
       chosen: session.steps[stepIndex]!.chosen.token.id,
-      pieces: wordPieces,
+      pieces: influencePieces(session.noiseBlocks),
     };
     try {
       for await (const result of measureInfluence(this.model, request, stop.signal)) {
-        const shade = shadeOf(result);
-        for (let i = result.piece.start; i < result.piece.end; i++) this.shades.set(i, shade);
+        this.keepInfluence(result);
         this.showSession(session, this.seedText);
       }
     } catch (error) {
       if (!stop.signal.aborted) throw error;
+    }
+  }
+
+  /** Remembers one Influence result for the following renders. */
+  private keepInfluence(result: PieceInfluence): void {
+    const shade = shadeOf(result);
+    const { piece } = result;
+    if (piece.noiseBlock !== undefined) this.noiseShades.set(piece.noiseBlock, shade);
+    else for (let i = piece.start; i < piece.end; i++) this.shades.set(i, shade);
+    if (result.chosenProbabilityWithoutNoise !== undefined) {
+      this.noiseEffect = { withNoise: result.chosenProbability, withoutNoise: result.chosenProbabilityWithoutNoise };
     }
   }
 
@@ -166,6 +183,8 @@ export class GenerationController {
     this.influenceStop?.abort();
     this.influenceStop = undefined;
     this.shades.clear();
+    this.noiseShades.clear();
+    this.noiseEffect = undefined;
   }
 
   /** Runs a generation that the knob can stop, then lets a seed edited meanwhile take over. */
@@ -265,8 +284,12 @@ export class GenerationController {
 
   private showSession(session: GenerationSession, seedText: string): void {
     this.view.showNoiseBlocks(
-      session.noiseBlocks.map((block) => ({ id: block.id, tokenCount: block.tokens.length })),
+      session.noiseBlocks.map((block) => {
+        const influence = this.noiseShades.get(block.id);
+        return { id: block.id, tokenCount: block.tokens.length, ...(influence && { influence }) };
+      }),
     );
+    this.view.showNoiseEffect(this.noiseEffect);
     this.view.showContext(contextPieces(session, seedText, this.shades));
     const selected = this.selectedStep;
     this.view.showCandidates(selected === undefined ? undefined : session.steps[selected]);
