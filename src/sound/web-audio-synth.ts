@@ -1,11 +1,5 @@
-import type { SoundCue, Synth } from "./sound-cues";
-
-/** Every sound passes through this lowpass, so no tone ever gets bright or harsh. */
-const LOWPASS_HZ = 2_800;
-/** Overall loudness; cues stay quiet so they sit under a presenter's voice. */
-const MASTER_GAIN = 0.8;
-/** Fade-in time for every tone: long enough to never click, short enough to feel instant. */
-const ATTACK_SECONDS = 0.008;
+import { Instrument } from "./instrument";
+import type { HoverTarget, SoundCue, Synth } from "./sound-cues";
 
 /** The charging tone glides from A2 up to E4 as the knob is dragged further. */
 const CHARGE_LOWEST_HZ = 110;
@@ -14,6 +8,16 @@ const CHARGE_OCTAVES = 1.585;
 /** The meter cue steps down E5, D5, C5, A4 as the bar's colour nears red: calmer, then more grave. */
 const METER_NOTES_HZ = [659.26, 587.33, 523.25, 440] as const;
 
+/** Notes of the A minor pentatonic scale the ticks use, for the cues that aren't pitched by data. */
+const A3 = 220;
+const E4 = 329.63;
+const A4 = 440;
+const C5 = 523.25;
+const E5 = 659.26;
+
+/** Peak of a hover cue at full level: under a tick, as hovers come far more often. */
+const HOVER_PEAK = 0.035;
+
 /** A tone held while the knob is dragged. */
 interface HeldTone {
   readonly oscillator: OscillatorNode;
@@ -21,42 +25,126 @@ interface HeldTone {
 }
 
 /**
- * Plays SoundCues with the Web Audio API: sine and triangle tones under soft gain
- * envelopes (linear attack, exponential release via setTargetAtTime), through a lowpass
- * and a gentle limiter. Plays nothing while the AudioContext is suspended (autoplay policy);
- * see `resumeOnFirstGesture`.
+ * Plays SoundCues on an Instrument: soft sine and triangle notes on the ticks' pentatonic scale
+ * for anything about the model (Tokens, Candidates, Influence), short band-passed noise ticks
+ * for touching the page's controls, and breaths of noise for Noise itself. Plays nothing while
+ * the AudioContext is suspended (autoplay policy); see `resumeOnFirstGesture`.
  *
  * @example const synth = new WebAudioSynth(new AudioContext());
  */
 export class WebAudioSynth implements Synth {
-  private readonly output: AudioNode;
+  private readonly instrument: Instrument;
   private charge: HeldTone | undefined;
 
   constructor(private readonly context: AudioContext) {
-    this.output = soften(context);
+    this.instrument = new Instrument(context);
   }
 
   play(cue: SoundCue): void {
     // A cue asked for while suspended would all sound at once on resume, as a burst.
     if (this.context.state !== "running") return;
-    if (cue.type === "tick") this.playTick(cue.frequency, cue.probability);
-    if (cue.type === "charge") this.bendCharge(cue.fraction);
-    if (cue.type === "charge-end") this.releaseCharge();
-    if (cue.type === "meter") this.playMeter(cue.colourProgress);
+    switch (cue.type) {
+      case "tick":
+        return this.playTick(cue.frequency, cue.probability);
+      case "charge":
+        return this.bendCharge(cue.fraction);
+      case "charge-end":
+        return this.releaseCharge();
+      case "meter":
+        return this.playMeter(cue.colourProgress);
+      case "hover":
+        return this.playHover(cue.target, cue.level, cue.pan, cue.frequency);
+      case "select":
+        return this.playSelect(cue.frequency, cue.pan);
+      case "force":
+        return this.playForce(cue.frequency, cue.pan);
+      case "noise":
+        return this.playNoise(cue.added);
+      case "theme":
+        return this.playTheme(cue.dark);
+      case "language":
+        return this.playLatch(2_200, 2_900, 0);
+      case "unmute":
+        return this.playUnmute();
+      case "influence":
+        return this.playInfluence(cue.frequency);
+    }
   }
 
   /** Confident Tokens tick short and clean on a sine; uncertain ones softer and rounder on a triangle. */
   private playTick(frequency: number, probability: number): void {
     const shape: OscillatorType = probability >= 0.5 ? "sine" : "triangle";
-    this.pluck(shape, frequency, 0.05 + 0.05 * probability, 0.04 + 0.03 * (1 - probability));
+    this.instrument.tone({ shape, frequency, peak: 0.05 + 0.05 * probability, decay: 0.04 + 0.03 * (1 - probability) });
   }
 
   private playMeter(colourProgress: number): void {
     const stage = Math.max(1, Math.round(colourProgress * METER_NOTES_HZ.length));
     const frequency = METER_NOTES_HZ[stage - 1] ?? METER_NOTES_HZ[0];
     // A slow, bell-like note with a quiet octave below for warmth.
-    this.pluck("sine", frequency, 0.07, 0.35, 0.02);
-    this.pluck("sine", frequency / 2, 0.035, 0.35, 0.02);
+    this.instrument.tone({ frequency, peak: 0.07, decay: 0.35, attack: 0.02, wet: 0.2 });
+    this.instrument.tone({ frequency: frequency / 2, peak: 0.035, decay: 0.35, attack: 0.02 });
+  }
+
+  /**
+   * A Token or Candidate rings its own note softly in the room, Tokens on a sine, Candidates on
+   * a rounder triangle; something without a note (a seed Token, a control) gets a light tick.
+   */
+  private playHover(target: HoverTarget, level: number, pan: number, frequency?: number): void {
+    if (frequency === undefined) {
+      const band = target === "control" ? 3_200 : 2_400;
+      this.instrument.tick({ frequency: band, q: 4, peak: 0.12 * level, decay: 0.01, pan });
+      return;
+    }
+    const shape: OscillatorType = target === "candidate" ? "triangle" : "sine";
+    this.instrument.tone({ shape, frequency, peak: HOVER_PEAK * level, decay: 0.06, attack: 0.006, pan, wet: 0.3 });
+  }
+
+  /** A tap, then the Token's note, held a little longer: picked. */
+  private playSelect(frequency: number, pan: number): void {
+    this.instrument.tick({ frequency: 2_000, peak: 0.12, decay: 0.008, pan });
+    this.instrument.tone({ frequency, peak: 0.06, decay: 0.12, delay: 0.01, pan, wet: 0.3 });
+  }
+
+  /** A latch, then the Candidate's note resolving up an octave: the text takes a new path. */
+  private playForce(frequency: number, pan: number): void {
+    this.playLatch(1_800, 2_600, pan);
+    this.instrument.tone({ frequency, peak: 0.06, decay: 0.08, delay: 0.02, pan, wet: 0.3 });
+    this.instrument.tone({ frequency: frequency * 2, peak: 0.05, decay: 0.25, delay: 0.09, pan, wet: 0.4 });
+  }
+
+  /** Two ticks a breath apart, like a switch: the first higher when opening, lower when closing. */
+  private playLatch(first: number, second: number, pan: number): void {
+    this.instrument.tick({ frequency: first, peak: 0.12, decay: 0.007, pan });
+    this.instrument.tick({ frequency: second, peak: 0.09, decay: 0.007, delay: 0.014, pan });
+  }
+
+  /** Noise sounds like noise: a breath of static sweeping up as it fills the Context, down as it leaves. */
+  private playNoise(added: boolean): void {
+    const [from, to] = added ? [500, 2_400] : [2_400, 500];
+    this.instrument.tick({ frequency: from, glideTo: to, q: 1.5, peak: 0.06, attack: 0.04, decay: 0.08, wet: 0.3 });
+    const [low, high] = added ? [A3, E4] : [E4, A3];
+    this.instrument.tone({ frequency: low, peak: 0.04, decay: 0.08, delay: 0.05, wet: 0.3 });
+    this.instrument.tone({ frequency: high, peak: 0.035, decay: 0.15, delay: 0.12, wet: 0.3 });
+  }
+
+  /** Night falls (E5 down to A4) or day breaks (A4 up to E5). */
+  private playTheme(dark: boolean): void {
+    const [first, second] = dark ? [E5, A4] : [A4, E5];
+    this.instrument.tick({ frequency: 2_600, peak: 0.08, decay: 0.007 });
+    this.instrument.tone({ frequency: first, peak: 0.045, decay: 0.08, delay: 0.01, wet: 0.4 });
+    this.instrument.tone({ frequency: second, peak: 0.045, decay: 0.2, delay: 0.08, wet: 0.4 });
+  }
+
+  /** A quiet rising arpeggio: sound is back. */
+  private playUnmute(): void {
+    [A4, C5, E5].forEach((frequency, i) => {
+      this.instrument.tone({ frequency, peak: 0.04, decay: 0.1 + i * 0.05, delay: i * 0.06, wet: 0.35 });
+    });
+  }
+
+  /** The model answers: a glassy blip, higher the more the word mattered. */
+  private playInfluence(frequency: number): void {
+    this.instrument.tone({ frequency, peak: 0.04, decay: 0.07, shimmer: 1.2, wet: 0.35 });
   }
 
   private bendCharge(fraction: number): void {
@@ -70,7 +158,7 @@ export class WebAudioSynth implements Synth {
   private startCharge(now: number): HeldTone {
     const oscillator = new OscillatorNode(this.context, { type: "triangle", frequency: CHARGE_LOWEST_HZ });
     const gain = new GainNode(this.context, { gain: 0 });
-    oscillator.connect(gain).connect(this.output);
+    oscillator.connect(gain).connect(this.instrument.tones);
     oscillator.start(now);
     this.charge = { oscillator, gain };
     return this.charge;
@@ -85,28 +173,6 @@ export class WebAudioSynth implements Synth {
     this.charge.oscillator.stop(now + 0.08 * 8);
     this.charge = undefined;
   }
-
-  /** One short note: a linear fade in to `peak`, then an exponential decay with time constant `decay`. */
-  private pluck(shape: OscillatorType, frequency: number, peak: number, decay: number, attack = ATTACK_SECONDS): void {
-    const now = this.context.currentTime;
-    const oscillator = new OscillatorNode(this.context, { type: shape, frequency });
-    const gain = new GainNode(this.context, { gain: 0 });
-    gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(peak, now + attack);
-    gain.gain.setTargetAtTime(0, now + attack, decay);
-    oscillator.connect(gain).connect(this.output);
-    oscillator.start(now);
-    oscillator.stop(now + attack + decay * 8);
-  }
-}
-
-/** The shared output chain: lowpass, master gain, then a gentle limiter so overlapping ticks never clip. */
-function soften(context: AudioContext): AudioNode {
-  const lowpass = new BiquadFilterNode(context, { type: "lowpass", frequency: LOWPASS_HZ, Q: 0.5 });
-  const master = new GainNode(context, { gain: MASTER_GAIN });
-  const limiter = new DynamicsCompressorNode(context, { threshold: -18, knee: 12, ratio: 6, attack: 0.005, release: 0.2 });
-  lowpass.connect(master).connect(limiter).connect(context.destination);
-  return lowpass;
 }
 
 /** Pointer, key and touch presses: what browsers accept as the gesture that unlocks audio. */
