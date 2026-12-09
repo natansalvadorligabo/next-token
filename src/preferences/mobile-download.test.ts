@@ -14,12 +14,16 @@ describe("mobile device", () => {
     expect(isMobileDevice({ ...DESKTOP, mobileHint: true })).toBe(true);
   });
 
-  it("is a device driven by touch, even without a mobile hint (an iPad in Safari)", () => {
-    expect(isMobileDevice({ mobileHint: undefined, coarsePointer: true, screenShortSide: 820 })).toBe(true);
+  it("is a small touch screen, even without a mobile hint (an iPhone in Safari)", () => {
+    expect(isMobileDevice({ mobileHint: undefined, coarsePointer: true, screenShortSide: 390 })).toBe(true);
   });
 
-  it("is a small screen, even with a mouse", () => {
-    expect(isMobileDevice({ mobileHint: undefined, coarsePointer: false, screenShortSide: 390 })).toBe(true);
+  it("is not a touch laptop, whose screen is a computer's", () => {
+    expect(isMobileDevice({ mobileHint: false, coarsePointer: true, screenShortSide: 900 })).toBe(false);
+  });
+
+  it("is not a small screen driven by a mouse", () => {
+    expect(isMobileDevice({ mobileHint: undefined, coarsePointer: false, screenShortSide: 390 })).toBe(false);
   });
 });
 
@@ -30,6 +34,12 @@ describe("preloading the model on open", () => {
 
   it("waits for the visitor on a phone", () => {
     expect(shouldPreloadModel(new InMemoryPreferenceStore(), PHONE)).toBe(false);
+  });
+
+  it("preloads on a touch laptop", () => {
+    const touchLaptop = { mobileHint: false, coarsePointer: true, screenShortSide: 1080 };
+
+    expect(shouldPreloadModel(new InMemoryPreferenceStore(), touchLaptop)).toBe(true);
   });
 
   it("preloads on a phone once the visitor has accepted the download on an earlier visit", () => {

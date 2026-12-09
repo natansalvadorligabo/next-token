@@ -10,18 +10,20 @@ export interface DeviceSignals {
   readonly screenShortSide: number;
 }
 
-/** Below this, the screen is a phone's whatever pointer drives it. */
+/** A touch screen whose shorter side is below this is a phone's or a small tablet's. */
 const SMALL_SCREEN_SIDE = 600;
 
 const ACCEPTED_KEY = "next-token:mobile-download-accepted";
 
 /**
- * Whether the visitor is on a phone or tablet, where a model download costs mobile data and runs slowly.
+ * Whether the visitor is on a phone or tablet, where a model download costs mobile data and runs
+ * slowly: the browser says it is mobile, or a finger drives a small screen. A touch laptop, or a
+ * small window on a computer, counts as a computer and preloads.
  *
  * @example isMobileDevice({ mobileHint: navigator.userAgentData?.mobile, coarsePointer, screenShortSide })
  */
 export function isMobileDevice(signals: DeviceSignals): boolean {
-  return signals.mobileHint === true || signals.coarsePointer || signals.screenShortSide < SMALL_SCREEN_SIDE;
+  return signals.mobileHint === true || (signals.coarsePointer && signals.screenShortSide < SMALL_SCREEN_SIDE);
 }
 
 /**
