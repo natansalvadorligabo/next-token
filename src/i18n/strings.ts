@@ -10,6 +10,11 @@ const EN = {
   "model.ready": "Model ready",
   "model.wasmNotice": "WebGPU isn't available in this browser, so the model runs on the slower WASM engine.",
   "model.failed": "The model couldn't be loaded. Reload the page to try again.",
+  "model.title": "Model",
+  "model.hint":
+    "Models from different providers all write the same way: one token at a time. Each one downloads once, then loads from your browser's cache. Switching keeps your seed text.",
+  "model.choose": "Choose a model",
+  "model.downloadSize": "download",
   "seed.title": "Seed text",
   "seed.choose": "Choose a seed text",
   "seed.edit": "Edit the seed text",
@@ -58,6 +63,11 @@ const PT_BR: Dictionary = {
   "model.ready": "Modelo pronto",
   "model.wasmNotice": "WebGPU não está disponível neste navegador, então o modelo roda no motor WASM, mais lento.",
   "model.failed": "Não foi possível carregar o modelo. Recarregue a página para tentar de novo.",
+  "model.title": "Modelo",
+  "model.hint":
+    "Modelos de empresas diferentes escrevem do mesmo jeito: um token por vez. Cada um é baixado uma vez e depois carrega do cache do navegador. Trocar de modelo mantém o seu texto inicial.",
+  "model.choose": "Escolha um modelo",
+  "model.downloadSize": "de download",
   "seed.title": "Texto inicial",
   "seed.choose": "Escolha um texto inicial",
   "seed.edit": "Edite o texto inicial",

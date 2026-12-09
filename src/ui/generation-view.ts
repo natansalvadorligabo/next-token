@@ -172,10 +172,10 @@ function showLoadProgress(
   find("#model-bar").style.width = `${Math.round(fraction * 100)}%`;
   find("#model-percent").textContent = progress.stage === "downloading" ? `${Math.round(fraction * 100)}%` : "";
   label("#model-status", STATUS_TEXT[progress.stage]);
-  if (progress.stage === "ready" && progress.backend === "wasm") {
-    label("#model-notice", "model.wasmNotice");
-    find("#model-notice").classList.remove("hidden");
-  }
+  // Decided per load, since a model picked later may land on another backend.
+  const onWasm = progress.stage === "ready" && progress.backend === "wasm";
+  if (onWasm) label("#model-notice", "model.wasmNotice");
+  find("#model-notice").classList.toggle("hidden", !onWasm);
 }
 
 // Each Token gets a faint outline, so the visitor sees the model reads word fragments.

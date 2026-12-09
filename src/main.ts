@@ -1,12 +1,13 @@
 import "./styles.css";
-import { ContextMeter } from "./context-meter/context-meter";
+import { ContextMeter, type ContextMeterListener } from "./context-meter/context-meter";
 import { translate } from "./i18n/strings";
 import { PrioritizedModel } from "./influence/prioritized-model";
 import { KnobGesture } from "./knob/knob-gesture";
 import { noiseText } from "./noise/noise-texts";
-import { DEFAULT_MODEL } from "./model/model-list";
+import { MODELS, type ModelEntry } from "./model/model-list";
 import { WorkerModel } from "./model/worker-model";
 import { chooseLanguage, currentLanguage, type Language } from "./preferences/language";
+import { chooseModel, currentModel } from "./preferences/model-choice";
 import { LocalStoragePreferenceStore } from "./preferences/preference-store";
 import { currentTheme, toggleTheme, type Theme } from "./preferences/theme";
 import { seedChoiceText, seedTexts, type SeedChoice } from "./seeds/seed-texts";
@@ -18,6 +19,7 @@ import { mountAppShell, showLanguage, showTheme } from "./ui/app-shell";
 import { mountContextBarView } from "./ui/context-bar-view";
 import { GenerationController } from "./ui/generation-controller";
 import { mountGenerationView, type GenerationView } from "./ui/generation-view";
+import { mountModelPicker } from "./ui/model-picker";
 import { mountMuteToggle } from "./ui/mute-toggle";
 import { mountNoiseButton } from "./ui/noise-view";
 import { mountSeedPicker } from "./ui/seed-picker";
@@ -28,6 +30,7 @@ const systemDarkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 const systemTheme = (): Theme => (systemDarkQuery.matches ? "dark" : "light");
 let language: Language = currentLanguage(store, navigator.languages);
 let seedChoice: SeedChoice = { kind: "ready", id: seedTexts(language)[0]?.id ?? "" };
+let modelEntry: ModelEntry = currentModel(store);
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw new Error('expected an element with id "app" in index.html, found none');
@@ -50,6 +53,7 @@ mountAppShell(root, {
     language = chosen;
     chooseLanguage(store, chosen);
     showSeed();
+    modelPicker.showModels(MODELS, modelEntry, chosen); // Sizes use the language's decimal.
     showLanguage(chosen);
   },
 });
@@ -63,6 +67,21 @@ knob.subscribe((event) => {
   if (event.type === "release") void controller.generateTokens(event.count);
   if (event.type === "stop") controller.stopGeneration();
 });
+
+const modelRoot = document.createElement("div");
+generationRoot.before(modelRoot);
+const modelPicker = mountModelPicker(modelRoot, {
+  onChooseModel: (chosen) => {
+    if (chosen === modelEntry) return;
+    modelEntry = chosen;
+    chooseModel(store, chosen);
+    modelPicker.showModels(MODELS, chosen, language);
+    contextMeter = contextMeterFor(chosen);
+    void controller.switchModel(modelFor(chosen), contextMeter);
+  },
+  text: (key) => translate(language, key),
+});
+modelPicker.showModels(MODELS, modelEntry, language);
 
 const seedRoot = document.createElement("div");
 generationRoot.before(seedRoot);
@@ -104,16 +123,39 @@ const view: GenerationView = {
     soundCues.hearInfluence([...noiseShades, ...pieces.map((piece) => piece.influence?.strength)]);
   },
 };
-const worker = new Worker(new URL("./model/transformers-worker.ts", import.meta.url), { type: "module" });
+
+/**
+ * A model in its own worker. Each model gets a fresh worker, so disposing the old one
+ * (terminating its worker) frees all of its GPU and WASM memory.
+ */
+function modelFor(entry: ModelEntry): PrioritizedModel {
+  const worker = new Worker(new URL("./model/transformers-worker.ts", import.meta.url), { type: "module" });
+  // Influence asks at background priority, so generation steps always go first.
+  return new PrioritizedModel(new WorkerModel(worker, entry));
+}
+
 const contextBarRoot = document.createElement("div");
 generationRoot.before(contextBarRoot);
 const contextBar = mountContextBarView(contextBarRoot, (key) => translate(language, key));
-const contextMeter = new ContextMeter(DEFAULT_MODEL.contextWindow);
-contextMeter.subscribe((reading) => contextBar.showReading(reading));
-contextBar.showReading(contextMeter.reading);
-// Influence asks at background priority, so generation steps always go first.
-const model = new PrioritizedModel(new WorkerModel(worker, DEFAULT_MODEL));
-const controller = new GenerationController(model, view, contextMeter, {
+/** Everything that follows the context bar's readings, carried over to each model's new meter. */
+const meterListeners: ContextMeterListener[] = [(reading) => contextBar.showReading(reading)];
+
+/** A context meter over `entry`'s context window, already followed by every meter listener. */
+function contextMeterFor(entry: ModelEntry): ContextMeter {
+  const meter = new ContextMeter(entry.contextWindow);
+  for (const listener of meterListeners) meter.subscribe(listener);
+  contextBar.showReading(meter.reading);
+  return meter;
+}
+
+/** Follows the readings of the current context meter and of every later model's. */
+function followEveryMeter(listener: ContextMeterListener): void {
+  meterListeners.push(listener);
+  contextMeter.subscribe(listener);
+}
+
+let contextMeter = contextMeterFor(modelEntry);
+const controller = new GenerationController(modelFor(modelEntry), view, contextMeter, {
   temperature: DEFAULT_TEMPERATURE,
 });
 
@@ -138,7 +180,7 @@ mountTemperatureControl(temperatureRoot, {
 
 controller.subscribe((event) => soundCues.hearGeneration(event));
 knob.subscribe((event) => soundCues.hearKnob(event));
-contextMeter.subscribe((reading) => soundCues.hearMeter(reading));
+followEveryMeter((reading) => soundCues.hearMeter(reading));
 const themeToggle = root.querySelector("#theme-toggle");
 if (!themeToggle) throw new Error('expected an element with id "theme-toggle" in the app shell, found none');
 const muteToggle = mountMuteToggle(themeToggle, {
