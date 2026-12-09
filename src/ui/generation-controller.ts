@@ -46,26 +46,77 @@ export class GenerationController {
   private noiseEffect: NoiseEffect | undefined;
 
   constructor(
-    private readonly model: Model,
+    /** The model in use; replaced by switchModel. */
+    private model: Model,
     private readonly view: GenerationView,
-    /** Measured with the Context's size in Tokens whenever it changes. */
-    private readonly meter?: ContextMeter,
+    /** Measured with the Context's size in Tokens whenever it changes; replaced along with the model. */
+    private meter?: ContextMeter,
     /** Temperature and random source for every session this controller starts. */
     options: GenerationOptions = {},
   ) {
     this.options = options;
   }
 
-  /** Downloads and warms up the model, then starts a session on the current seed text. */
+  /**
+   * Downloads and warms up the model, then starts a session on the current seed text.
+   * A load overtaken by another model (switchModel) ends quietly, even if it fails.
+   */
   async loadModel(): Promise<void> {
+    const model = this.model;
     try {
-      for await (const progress of this.model.load()) this.view.showLoadProgress(progress);
+      for await (const progress of model.load()) {
+        if (model !== this.model) return;
+        this.view.showLoadProgress(progress);
+      }
     } catch (error) {
+      if (model !== this.model) return;
       this.view.showLoadFailed();
       throw error;
     }
+    if (model !== this.model) return;
     this.ready = true;
     await this.startSession();
+  }
+
+  /**
+   * Swaps in another model (the visitor picked one): stops any generation and Influence,
+   * frees the old model, then loads the new one with visible progress and starts the
+   * Context over from the same seed text, read into the new model's Tokens. Noise is
+   * dropped with the rest of the old Context. `meter` is the new model's context meter,
+   * since its window differs.
+   *
+   * @example await controller.switchModel(new PrioritizedModel(new WorkerModel(worker, GEMMA3_1B)), new ContextMeter(GEMMA3_1B.contextWindow));
+   */
+  async switchModel(model: Model, meter: ContextMeter | undefined = this.meter): Promise<void> {
+    const previous = this.model;
+    this.model = model;
+    this.ready = false;
+    this.view.enableKnob(false);
+    this.clearInfluence();
+    this.stopGeneration();
+    await this.untilGenerationEnds();
+    previous.dispose?.();
+    if (model !== this.model) return; // Another switch took over while this one waited.
+    this.meter = meter;
+    this.session = undefined;
+    this.pinnedStep = undefined;
+    this.showSeedOnly();
+    await this.loadModel();
+  }
+
+  /** Waits for a stopped generation, and any session restart after it, to finish. */
+  private async untilGenerationEnds(): Promise<void> {
+    await this.running?.catch(() => undefined);
+    await this.seedRestart.catch(() => undefined);
+  }
+
+  /** Shows the seed text alone, before the model has read it into Tokens. */
+  private showSeedOnly(): void {
+    this.view.showContext([{ text: this.seedText, generated: false }]);
+    this.view.showNoiseBlocks([]);
+    this.view.showNoiseEffect(undefined);
+    this.view.showCandidates(undefined);
+    this.view.showSelectedStep(undefined);
   }
 
   /**
@@ -251,7 +302,15 @@ export class GenerationController {
 
   private async startSession(): Promise<void> {
     const seedText = this.seedText;
-    const session = await GenerationSession.start(this.model, seedText, this.options);
+    const model = this.model;
+    let session: GenerationSession;
+    try {
+      session = await GenerationSession.start(model, seedText, this.options);
+    } catch (error) {
+      if (model !== this.model) return; // The model was swapped out and freed while reading the seed.
+      throw error;
+    }
+    if (model !== this.model) return;
     this.session = session;
     this.sessionSeedText = seedText;
     this.pinnedStep = undefined;
@@ -273,7 +332,8 @@ export class GenerationController {
 
   private endGeneration(sessionSeedText: string): void {
     this.setGenerating(false);
-    if (this.seedText !== sessionSeedText) this.seedRestart = this.startSession();
+    // Not while another model loads: that load starts the session on the new seed itself.
+    if (this.seedText !== sessionSeedText && this.ready) this.seedRestart = this.startSession();
   }
 
   private setGenerating(generating: boolean): void {
