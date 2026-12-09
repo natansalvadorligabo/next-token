@@ -8,8 +8,12 @@ A visual, real-model demo of how a language model writes text one token at a tim
 The smallest piece of text the model reads and writes; usually a word fragment, not a whole word.
 _Avoid_: Word, character
 
+**Seed text**:
+The starting text the visitor picks or types, which the model continues. In the Context it comes after any Noise and before every generated Token.
+_Avoid_: Prompt, starting text
+
 **Context**:
-Everything the model sees before choosing the next token: the starting text plus every token generated so far.
+Everything the model sees before choosing the next token: any Noise, the Seed text, and every token generated so far.
 _Avoid_: Memory, history, conversation
 
 **Generation step**:
