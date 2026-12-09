@@ -24,6 +24,10 @@ export class PrioritizedModel implements Model {
     return this.inner.load(signal);
   }
 
+  dispose(): void {
+    this.inner.dispose?.();
+  }
+
   tokenize(text: string): Promise<Token[]> {
     return this.forGeneration(() => this.inner.tokenize(text));
   }

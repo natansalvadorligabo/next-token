@@ -112,4 +112,12 @@ describe("PrioritizedModel", () => {
     await settle();
     expect(inner.started).toEqual(["generation:0"]);
   });
+
+  it("disposing frees the model it wraps", () => {
+    const inner = new FakeModel({ vocabulary: ["a"], nextProbabilities: () => ({ a: 1 }) });
+
+    new PrioritizedModel(inner).dispose();
+
+    expect(inner.disposed).toBe(true);
+  });
 });

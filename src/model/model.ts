@@ -56,4 +56,13 @@ export interface Model {
    * @example const logits = await model.nextTokenLogits(context.map((token) => token.id), signal);
    */
   nextTokenLogits(context: readonly TokenId[], signal?: AbortSignal, priority?: RequestPriority): Promise<Float32Array>;
+
+  /**
+   * Frees the memory the model holds (weights and KV cache), e.g. before another model
+   * loads. Requests still waiting fail, and the model can't be used afterwards.
+   * Optional, so a model holding nothing worth freeing (a test fake) can leave it out.
+   *
+   * @example previousModel.dispose?.();
+   */
+  dispose?(): void;
 }

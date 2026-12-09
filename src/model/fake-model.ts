@@ -22,7 +22,14 @@ export interface FakeModelRules {
  * });
  */
 export class FakeModel implements Model {
+  /** Whether dispose() was called, so tests can check a replaced model was freed. */
+  disposed = false;
+
   constructor(private readonly rules: FakeModelRules) {}
+
+  dispose(): void {
+    this.disposed = true;
+  }
 
   async *load(): AsyncIterable<LoadProgress> {
     yield { stage: "downloading", fraction: 0 };

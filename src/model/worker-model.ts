@@ -6,6 +6,13 @@ import type { WorkerReply, WorkerRequest } from "./worker-protocol";
 type WithoutId<R> = R extends WorkerRequest ? Omit<R, "requestId"> : never;
 type RequestBody = WithoutId<WorkerRequest>;
 
+/** The slice of a Web Worker that WorkerModel talks to. */
+export interface ModelWorker {
+  postMessage(message: WorkerRequest): void;
+  addEventListener(type: "message", listener: (event: MessageEvent<WorkerReply>) => void): void;
+  terminate(): void;
+}
+
 interface PendingRequest {
   readonly resolve: (value: unknown) => void;
   readonly reject: (error: Error) => void;
@@ -24,9 +31,10 @@ interface PendingRequest {
 export class WorkerModel implements Model {
   private nextRequestId = 0;
   private readonly pending = new Map<number, PendingRequest>();
+  private disposed = false;
 
   constructor(
-    private readonly worker: Worker,
+    private readonly worker: ModelWorker,
     private readonly entry: ModelEntry,
   ) {
     worker.addEventListener("message", (event: MessageEvent<WorkerReply>) => this.receive(event.data));
@@ -68,12 +76,26 @@ export class WorkerModel implements Model {
     return (await this.request({ kind: "next-token-logits", context, priority }, signal)) as Float32Array;
   }
 
+  /** Terminates the worker, which frees its GPU and WASM memory at once, and fails every waiting request. */
+  dispose(): void {
+    this.disposed = true;
+    this.worker.terminate();
+    const waiting = [...this.pending.values()];
+    this.pending.clear();
+    for (const request of waiting) request.reject(this.disposedError());
+  }
+
+  private disposedError(): Error {
+    return new Error(`expected a live model, but ${this.entry.displayName} was disposed`);
+  }
+
   private request(
     body: RequestBody,
     signal?: AbortSignal,
     onProgress?: (progress: LoadProgress) => void,
   ): Promise<unknown> {
     signal?.throwIfAborted();
+    if (this.disposed) return Promise.reject(this.disposedError());
     const requestId = this.nextRequestId++;
     return new Promise((resolve, reject) => {
       this.pending.set(requestId, { resolve, reject, onProgress });
