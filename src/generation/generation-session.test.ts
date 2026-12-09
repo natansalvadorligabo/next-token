@@ -27,6 +27,15 @@ describe("GenerationSession", () => {
     expect(session.steps).toEqual([]);
   });
 
+  it("counts the seed Tokens apart from the Noise before them and the generated Tokens after", async () => {
+    const session = await GenerationSession.start(skyModel(), "The sky");
+    await session.addNoise("The sky is blue.");
+
+    await session.generate(2);
+
+    expect(session.seedLength).toBe(2);
+  });
+
   it("one Generation step appends exactly one Token to the Context", async () => {
     const session = await GenerationSession.start(skyModel(), "The sky");
 

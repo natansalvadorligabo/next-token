@@ -203,9 +203,8 @@ export class GenerationController {
   private async showInfluence(session: GenerationSession, stepIndex: number): Promise<void> {
     const stop = new AbortController();
     this.influenceStop = stop;
-    const promptLength = session.context.length - session.steps.length;
     const request = {
-      context: session.context.slice(0, promptLength + stepIndex),
+      context: session.context.slice(0, firstGeneratedIndex(session) + stepIndex),
       chosen: session.steps[stepIndex]!.chosen.token.id,
       pieces: influencePieces(session.noiseBlocks),
     };
@@ -376,16 +375,15 @@ function contextPieces(
   seedText: string,
   shades: ReadonlyMap<number, InfluenceShade>,
 ): ContextPiece[] {
-  const noiseLength = session.noiseBlocks.reduce((total, block) => total + block.tokens.length, 0);
-  const promptLength = session.context.length - session.steps.length;
-  let tokenIndex = noiseLength;
-  const seed = visibleTokenRuns(session.context.slice(noiseLength, promptLength), seedText).map((run) => {
+  const generatedStart = firstGeneratedIndex(session);
+  let tokenIndex = generatedStart - session.seedLength;
+  const seed = visibleTokenRuns(session.context.slice(tokenIndex, generatedStart), seedText).map((run) => {
     const influence = shades.get(tokenIndex);
     tokenIndex += run.tokenCount;
     return { text: run.text, generated: false, ...(influence && { influence }) };
   });
   const generated = session.steps.map((step, stepIndex) => {
-    const influence = shades.get(promptLength + stepIndex);
+    const influence = shades.get(generatedStart + stepIndex);
     return {
       text: step.chosen.token.text,
       generated: true,
@@ -396,6 +394,12 @@ function contextPieces(
     };
   });
   return [...seed, ...generated];
+}
+
+/** Where the generated Tokens start in the Context: after the Noise blocks and the seed. */
+function firstGeneratedIndex(session: GenerationSession): number {
+  const noiseLength = session.noiseBlocks.reduce((total, block) => total + block.tokens.length, 0);
+  return noiseLength + session.seedLength;
 }
 
 /** Shading strength is the drop relative to the chosen Token's probability, so it stays put as results arrive. */

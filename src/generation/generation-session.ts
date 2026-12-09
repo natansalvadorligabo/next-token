@@ -76,7 +76,7 @@ export interface GenerationOptions {
 }
 
 /**
- * Owns the Context and the history of Generation steps, and runs steps against a Model.
+ * Owns the Context and the Generation steps taken so far, and runs steps against a Model.
  *
  * @example
  * const session = await GenerationSession.start(model, "The sky is");
@@ -86,7 +86,7 @@ export class GenerationSession {
   private readonly tokens: Token[];
   private readonly noise: NoiseBlock[] = [];
   private nextNoiseId = 1;
-  private readonly history: GenerationStep[] = [];
+  readonly #steps: GenerationStep[] = [];
   private readonly listeners = new Set<GenerationListener>();
 
   private readonly random: RandomSource;
@@ -146,7 +146,12 @@ export class GenerationSession {
 
   /** Every Generation step so far, oldest first. */
   get steps(): readonly GenerationStep[] {
-    return this.history;
+    return this.#steps;
+  }
+
+  /** How many Tokens the seed text was read into: the Context after the Noise and before the generated Tokens. */
+  get seedLength(): number {
+    return this.tokens.length - this.#steps.length;
   }
 
   /**
@@ -198,20 +203,19 @@ export class GenerationSession {
     if (!replaced.candidates.some((entry) => entry.token.id === candidate.token.id)) {
       throw new Error(`expected one of the Candidates of step ${stepIndex}, got "${candidate.token.text}"`);
     }
-    const followingCount = this.history.length - stepIndex - 1;
+    const followingCount = this.#steps.length - stepIndex - 1;
     const step: GenerationStep = { ...replaced, chosen: candidate, forced: true };
-    const seedLength = this.tokens.length - this.history.length;
-    this.tokens.splice(seedLength + stepIndex, Infinity, candidate.token);
-    this.history.splice(stepIndex, Infinity, step);
+    this.tokens.splice(this.seedLength + stepIndex, Infinity, candidate.token);
+    this.#steps.splice(stepIndex, Infinity, step);
     this.emit({ type: "started" });
     this.emit({ type: "forced", stepIndex, step });
     await this.runSteps(followingCount, signal);
   }
 
   private stepAt(stepIndex: number): GenerationStep {
-    const step = this.history[stepIndex];
+    const step = this.#steps[stepIndex];
     if (!step) {
-      throw new Error(`expected a Generation step from 0 to ${this.history.length - 1}, got ${stepIndex}`);
+      throw new Error(`expected a Generation step from 0 to ${this.#steps.length - 1}, got ${stepIndex}`);
     }
     return step;
   }
@@ -245,12 +249,12 @@ export class GenerationSession {
     }));
     if (candidates.length === 0) throw new Error("expected the model to give some Token a probability, got none");
     // Draw only among the shown Candidates (top-k), so the pick is always a bar the visitor
-    // can see, and a high temperature can't reach the ~150k-entry tail of junk Tokens.
+    // can see, and a high temperature can't reach the ~150k-entry tail of unlikely Tokens.
     const chosen = sampleByProbability(candidates, this.random);
     signal?.throwIfAborted();
     const step = { chosen, candidates, distribution };
     this.tokens.push(chosen.token);
-    this.history.push(step);
+    this.#steps.push(step);
     this.emit({ type: "step", step });
   }
 }
