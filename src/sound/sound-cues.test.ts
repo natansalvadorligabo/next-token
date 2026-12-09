@@ -148,7 +148,7 @@ describe("SoundCues", () => {
       cues.changeMuted(false);
       cues.hearGeneration(stepWithProbability(1));
 
-      expect(synth.cues).toEqual([{ type: "tick", probability: 1, frequency: 880 }]);
+      expect(synth.cues).toEqual([{ type: "unmute" }, { type: "tick", probability: 1, frequency: 880 }]);
     });
   });
 
@@ -196,6 +196,173 @@ describe("SoundCues", () => {
         { type: "meter", colourProgress: 0.25 },
       ]);
     });
+  });
+});
+
+describe("SoundCues hearing the pointer", () => {
+  it("hovering a generated Token replays its tick's pitch, from where it sits on screen", () => {
+    const synth = new SpySynth();
+    const cues = new SoundCues(synth);
+
+    cues.hearHover({ target: "token", probability: 1, pan: -0.5 });
+
+    expect(synth.cues).toEqual([{ type: "hover", target: "token", frequency: 880, level: 1, pan: -0.5 }]);
+  });
+
+  it("sweeping fast across Tokens plays fewer, softer cues: a glissando, not a burst", () => {
+    const synth = new SpySynth();
+    const clock = new StubClock();
+    const cues = new SoundCues(synth, { now: clock.now, minHoverGap: 40 });
+
+    clock.advance(1000);
+    for (let i = 0; i < 10; i++) {
+      cues.hearHover({ target: "token", probability: i / 10, pan: 0 });
+      clock.advance(10); // a Token every 10 ms
+    }
+
+    // Hovers arrive at 0, 10, ..., 90 ms: only those at 0, 40 and 80 ms sound.
+    const levels = synth.cues.map((cue) => (cue.type === "hover" ? cue.level : undefined));
+    expect(levels).toHaveLength(3);
+    expect(levels[0]).toBe(1);
+    expect(levels[1]).toBeLessThan(0.5);
+    expect(levels[2]).toBeLessThan(0.5);
+  });
+
+  it("a hover after a pause sounds at full level again", () => {
+    const synth = new SpySynth();
+    const clock = new StubClock();
+    const cues = new SoundCues(synth, { now: clock.now, minHoverGap: 40 });
+
+    cues.hearHover({ target: "candidate", probability: 0.5, pan: 0 });
+    clock.advance(50);
+    cues.hearHover({ target: "candidate", probability: 0.5, pan: 0 });
+    clock.advance(1000);
+    cues.hearHover({ target: "candidate", probability: 0.5, pan: 0 });
+
+    expect(synth.cues.at(-1)).toMatchObject({ type: "hover", level: 1 });
+  });
+
+  it("a word shaded by Influence sounds higher the more Influence it has", () => {
+    const synth = new SpySynth();
+    const clock = new StubClock();
+    const cues = new SoundCues(synth, { now: clock.now });
+
+    cues.hearHover({ target: "token", influence: 0.9, pan: 0 });
+    clock.advance(1000);
+    cues.hearHover({ target: "token", probability: 0.9, influence: 0.1, pan: 0 });
+
+    const [strong, weak] = synth.cues.map((cue) => (cue.type === "hover" ? cue.frequency : undefined));
+    expect(strong).toBeGreaterThan(weak!);
+  });
+
+  it("a seed Token, with no probability or Influence, gets an unpitched tick", () => {
+    const synth = new SpySynth();
+    const cues = new SoundCues(synth);
+
+    cues.hearHover({ target: "token", pan: 0.25 });
+
+    expect(synth.cues).toEqual([{ type: "hover", target: "token", level: 1, pan: 0.25 }]);
+  });
+
+  it("plays no hover cues while muted", () => {
+    const synth = new SpySynth();
+    const cues = new SoundCues(synth, { muted: true });
+
+    cues.hearHover({ target: "control", pan: 0 });
+
+    expect(synth.cues).toEqual([]);
+  });
+});
+
+describe("SoundCues hearing interactions", () => {
+  it("selecting a Token plays its pitch; forcing a Candidate plays the Candidate's", () => {
+    const synth = new SpySynth();
+    const cues = new SoundCues(synth);
+
+    cues.hearInteraction({ type: "select-token", probability: 1, pan: -0.5 });
+    cues.hearInteraction({ type: "force-candidate", probability: 0, pan: 0.5 });
+
+    expect(synth.cues).toEqual([
+      { type: "select", frequency: 880, pan: -0.5 },
+      { type: "force", frequency: 220, pan: 0.5 },
+    ]);
+  });
+
+  it("adding and removing Noise, and the theme and language toggles, each have their own cue", () => {
+    const synth = new SpySynth();
+    const cues = new SoundCues(synth);
+
+    cues.hearInteraction({ type: "add-noise" });
+    cues.hearInteraction({ type: "remove-noise" });
+    cues.hearInteraction({ type: "theme", dark: true });
+    cues.hearInteraction({ type: "language" });
+
+    expect(synth.cues).toEqual([
+      { type: "noise", added: true },
+      { type: "noise", added: false },
+      { type: "theme", dark: true },
+      { type: "language" },
+    ]);
+  });
+
+  it("plays no interaction cues while muted, and a short welcome when sound comes back on", () => {
+    const synth = new SpySynth();
+    const cues = new SoundCues(synth, { muted: true });
+
+    cues.hearInteraction({ type: "add-noise" });
+    cues.changeMuted(false);
+
+    expect(synth.cues).toEqual([{ type: "unmute" }]);
+  });
+});
+
+describe("SoundCues hearing Influence arrive", () => {
+  it("each word shaded by Influence as its result arrives plays a blip, higher the stronger", () => {
+    const synth = new SpySynth();
+    const clock = new StubClock();
+    const cues = new SoundCues(synth, { now: clock.now });
+
+    cues.hearInfluence([undefined, undefined, undefined]);
+    clock.advance(200);
+    cues.hearInfluence([0.2, undefined, undefined]);
+    clock.advance(200);
+    cues.hearInfluence([0.2, undefined, 1]);
+    clock.advance(200);
+    cues.hearInfluence([0.2, undefined, 1]); // re-rendered for another reason
+
+    expect(synth.cues).toEqual([
+      { type: "influence", strength: 0.2, frequency: tickPitch(0.2) },
+      { type: "influence", strength: 1, frequency: 880 },
+    ]);
+  });
+
+  it("results arriving in a rush play one blip, for the strongest, instead of a burst", () => {
+    const synth = new SpySynth();
+    const clock = new StubClock();
+    const cues = new SoundCues(synth, { now: clock.now });
+
+    cues.hearInfluence([0.1, 0.6, 0.3]);
+    clock.advance(10);
+    cues.hearInfluence([0.1, 0.6, 0.3, 0.9]);
+
+    expect(synth.cues).toEqual([{ type: "influence", strength: 0.6, frequency: tickPitch(0.6) }]);
+  });
+
+  it("shading cleared and measured again for another Token plays again; nothing while muted", () => {
+    const synth = new SpySynth();
+    const clock = new StubClock();
+    const cues = new SoundCues(synth, { now: clock.now });
+
+    cues.hearInfluence([0.5]);
+    clock.advance(500);
+    cues.hearInfluence([undefined]);
+    clock.advance(500);
+    cues.hearInfluence([0.5]);
+    cues.changeMuted(true);
+    clock.advance(500);
+    cues.hearInfluence([0.5, 0.5]);
+
+    expect(synth.cues.filter((cue) => cue.type === "influence")).toHaveLength(2);
   });
 });
 

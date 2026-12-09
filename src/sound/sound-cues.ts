@@ -5,6 +5,14 @@ import type { ContextMeterReading } from "../context-meter/context-meter";
 /** The meter cues at each quarter of the way from green to red. */
 const METER_STAGES = 4;
 
+/** Hovers this far apart or more sound at full level; closer ones grow softer, down to `SWEEP_LEVEL`. */
+const RELAXED_HOVER_GAP_MS = 160;
+/** The level of hover cues during the fastest sweep. */
+const SWEEP_LEVEL = 0.35;
+
+/** Influence results closer together than this share one blip, so a rush of results never bursts. */
+const MIN_INFLUENCE_GAP_MS = 60;
+
 /** The lowest tick, for a Token the model barely considered: A3. */
 const LOWEST_TICK_HZ = 220;
 /** Semitones above A3 of the A minor pentatonic scale over two octaves, up to A5. */
@@ -28,12 +36,62 @@ export function tickPitch(probability: number): number {
  * - `charge`: start or bend the held charging tone; `fraction` (0 to 1) is how far the knob is dragged.
  * - `charge-end`: fade the charging tone out.
  * - `meter`: the context bar's colour reached `colourProgress` (a quarter step, 1 = red).
+ * - `hover`: the pointer entered a Token, Candidate or control.
+ * - `select`: a generated Token was picked; `frequency` is its tick's pitch.
+ * - `force`: a Candidate became a Forced token; `frequency` is the Candidate's tick pitch.
+ * - `noise`: a Noise block was added or removed.
+ * - `theme`, `language`: the header toggles.
+ * - `unmute`: sound just came back on.
+ * - `influence`: a word's Influence was just measured; `strength` (0 to 1) is its shading.
  */
 export type SoundCue =
   | { readonly type: "tick"; readonly probability: number; readonly frequency: number }
   | { readonly type: "charge"; readonly fraction: number }
   | { readonly type: "charge-end" }
-  | { readonly type: "meter"; readonly colourProgress: number };
+  | { readonly type: "meter"; readonly colourProgress: number }
+  | {
+      readonly type: "hover";
+      readonly target: HoverTarget;
+      /** The note to play; absent for something without a probability, which gets a soft unpitched tick. */
+      readonly frequency?: number;
+      /** 0 to 1: softer when the pointer sweeps fast. */
+      readonly level: number;
+      /** Stereo position, -1 left to 1 right. */
+      readonly pan: number;
+    }
+  | { readonly type: "select"; readonly frequency: number; readonly pan: number }
+  | { readonly type: "force"; readonly frequency: number; readonly pan: number }
+  | { readonly type: "noise"; readonly added: boolean }
+  | { readonly type: "theme"; readonly dark: boolean }
+  | { readonly type: "language" }
+  | { readonly type: "unmute" }
+  | { readonly type: "influence"; readonly strength: number; readonly frequency: number };
+
+/**
+ * Something the visitor did that deserves its own sound. `pan` is where it happened on screen,
+ * -1 at the left edge to 1 at the right.
+ */
+export type Interaction =
+  | { readonly type: "select-token"; readonly probability: number; readonly pan: number }
+  | { readonly type: "force-candidate"; readonly probability: number; readonly pan: number }
+  | { readonly type: "add-noise" }
+  | { readonly type: "remove-noise" }
+  | { readonly type: "theme"; readonly dark: boolean }
+  | { readonly type: "language" };
+
+/** What the pointer can rest on: a Token in the Context, a Candidate, or a control (knob, buttons). */
+export type HoverTarget = "token" | "candidate" | "control";
+
+/** The pointer entered something that sounds. */
+export interface Hover {
+  readonly target: HoverTarget;
+  /** Where it sits on screen, -1 at the left edge to 1 at the right. */
+  readonly pan: number;
+  /** A generated Token's or a Candidate's probability, when it has one. */
+  readonly probability?: number;
+  /** A word's Influence shading strength (0 to 1) on the selected Token, once measured; it sets the pitch over probability. */
+  readonly influence?: number;
+}
 
 /** Turns cue requests into sound. The real one uses Web Audio; tests use a spy. */
 export interface Synth {
@@ -48,6 +106,11 @@ export interface SoundCuesOptions {
    * Default 70 (at most ~14 ticks per second), so 20+ Tokens per second doesn't buzz.
    */
   readonly minTickGap?: number;
+  /**
+   * Shortest time between two hover cues, in milliseconds; hovers that come sooner stay silent.
+   * Default 45, so sweeping across a line of Tokens sounds like a glissando, not a burst.
+   */
+  readonly minHoverGap?: number;
   /** Start muted (the visitor's remembered choice). Default false: sound is on. */
   readonly muted?: boolean;
 }
@@ -62,7 +125,11 @@ export interface SoundCuesOptions {
 export class SoundCues {
   private readonly now: () => number;
   private readonly minTickGap: number;
+  private readonly minHoverGap: number;
   private lastTickAt = -Infinity;
+  private lastHoverAt = -Infinity;
+  private lastInfluenceAt = -Infinity;
+  private shaded: readonly (number | undefined)[] = [];
   private charging = false;
   private meterStage = 0;
   private muted: boolean;
@@ -73,6 +140,7 @@ export class SoundCues {
   ) {
     this.now = options.now ?? (() => performance.now());
     this.minTickGap = options.minTickGap ?? 70;
+    this.minHoverGap = options.minHoverGap ?? 45;
     this.muted = options.muted ?? false;
   }
 
@@ -106,13 +174,63 @@ export class SoundCues {
   }
 
   /**
-   * Turns every cue off or back on; muting mid-drag fades the charging tone out.
+   * The pointer entered a Token, Candidate or control: a soft cue, pitched by its Influence,
+   * or by its probability, when it has one.
+   */
+  hearHover(hover: Hover): void {
+    if (this.muted) return;
+    const now = this.now();
+    const gap = now - this.lastHoverAt;
+    if (gap < this.minHoverGap) return;
+    this.lastHoverAt = now;
+    const level = Math.max(SWEEP_LEVEL, Math.min(1, gap / RELAXED_HOVER_GAP_MS));
+    const pitchedBy = hover.influence ?? hover.probability;
+    const frequency = pitchedBy === undefined ? undefined : tickPitch(pitchedBy);
+    this.synth.play({ type: "hover", target: hover.target, ...(frequency !== undefined && { frequency }), level, pan: hover.pan });
+  }
+
+  /**
+   * Hears the Context's Influence shading each time it is shown, one strength (0 to 1) per piece
+   * or `undefined` while unmeasured. Words that just got shaded play a blip pitched by the
+   * strongest of them; results arriving within 60 ms of the last blip stay silent.
+   *
+   * @example cues.hearInfluence(pieces.map((piece) => piece.influence?.strength));
+   */
+  hearInfluence(strengths: readonly (number | undefined)[]): void {
+    const newlyShaded = strengths.filter(
+      (strength, i): strength is number => strength !== undefined && this.shaded[i] === undefined,
+    );
+    this.shaded = strengths;
+    if (this.muted || newlyShaded.length === 0) return;
+    const now = this.now();
+    if (now - this.lastInfluenceAt < MIN_INFLUENCE_GAP_MS) return;
+    this.lastInfluenceAt = now;
+    const strength = Math.max(...newlyShaded);
+    this.synth.play({ type: "influence", strength, frequency: tickPitch(strength) });
+  }
+
+  /**
+   * Plays the cue for something the visitor did: selecting a Token, forcing a Candidate,
+   * adding or removing Noise, or a header toggle.
+   *
+   * @example noiseButton.onclick = () => cues.hearInteraction({ type: "add-noise" });
+   */
+  hearInteraction(interaction: Interaction): void {
+    if (this.muted) return;
+    this.synth.play(cueFor(interaction));
+  }
+
+  /**
+   * Turns every cue off or back on; muting mid-drag fades the charging tone out, and turning
+   * sound back on plays a short welcome so the visitor hears it worked.
    *
    * @example muteButton.onclick = () => cues.changeMuted(toggleMute(store));
    */
   changeMuted(muted: boolean): void {
     if (muted) this.endCharge();
+    const unmuting = this.muted && !muted;
     this.muted = muted;
+    if (unmuting) this.synth.play({ type: "unmute" });
   }
 
   private playCharge(fraction: number): void {
@@ -125,5 +243,21 @@ export class SoundCues {
     if (!this.charging) return;
     this.charging = false;
     this.synth.play({ type: "charge-end" });
+  }
+}
+
+function cueFor(interaction: Interaction): SoundCue {
+  switch (interaction.type) {
+    case "select-token":
+      return { type: "select", frequency: tickPitch(interaction.probability), pan: interaction.pan };
+    case "force-candidate":
+      return { type: "force", frequency: tickPitch(interaction.probability), pan: interaction.pan };
+    case "add-noise":
+    case "remove-noise":
+      return { type: "noise", added: interaction.type === "add-noise" };
+    case "theme":
+      return { type: "theme", dark: interaction.dark };
+    case "language":
+      return { type: "language" };
   }
 }
