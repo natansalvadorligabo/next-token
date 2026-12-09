@@ -62,6 +62,7 @@ function seedButton(seed: SeedText, onClick: () => void): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
   button.dataset.seedId = seed.id;
+  button.dataset.sound = "control";
   button.textContent = seed.title;
   button.className =
     "h-9 rounded-full border px-4 text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground";

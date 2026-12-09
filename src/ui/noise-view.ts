@@ -37,6 +37,7 @@ export function noiseBlockElement(
   remove.setAttribute("aria-label", text("noise.remove"));
   remove.title = text("noise.remove");
   remove.textContent = "×";
+  remove.dataset.sound = "control";
   remove.addEventListener("click", () => onRemove(piece.id));
   block.append(name, count, unit, remove);
   if (piece.influence) shadeByInfluence(block, piece.influence, text);
@@ -56,6 +57,7 @@ export function mountNoiseButton(
   section.className = "mb-6 flex flex-wrap items-center gap-3";
   const button = labelled("button", "noise.add", actions.text) as HTMLButtonElement;
   button.type = "button";
+  button.dataset.sound = "control";
   button.className =
     "rounded-md border bg-card px-3 py-1.5 text-sm font-medium shadow-sm transition hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring";
   button.addEventListener("click", actions.onAddNoise);

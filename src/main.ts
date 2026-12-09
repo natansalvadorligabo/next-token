@@ -11,12 +11,13 @@ import { LocalStoragePreferenceStore } from "./preferences/preference-store";
 import { currentTheme, toggleTheme, type Theme } from "./preferences/theme";
 import { seedChoiceText, seedTexts, type SeedChoice } from "./seeds/seed-texts";
 import { isSoundMuted, toggleMute } from "./sound/mute-preference";
+import { listenForPointerSounds } from "./sound/pointer-sounds";
 import { SoundCues } from "./sound/sound-cues";
 import { resumeOnFirstGesture, WebAudioSynth } from "./sound/web-audio-synth";
 import { mountAppShell, showLanguage, showTheme } from "./ui/app-shell";
 import { mountContextBarView } from "./ui/context-bar-view";
 import { GenerationController } from "./ui/generation-controller";
-import { mountGenerationView } from "./ui/generation-view";
+import { mountGenerationView, type GenerationView } from "./ui/generation-view";
 import { mountMuteToggle } from "./ui/mute-toggle";
 import { mountNoiseButton } from "./ui/noise-view";
 import { mountSeedPicker } from "./ui/seed-picker";
@@ -31,9 +32,21 @@ let seedChoice: SeedChoice = { kind: "ready", id: seedTexts(language)[0]?.id ?? 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw new Error('expected an element with id "app" in index.html, found none');
 
+// Sound: cues decide what to play, the synth plays it once a gesture has unlocked audio.
+const audioContext = new AudioContext();
+resumeOnFirstGesture(audioContext, window);
+const soundCues = new SoundCues(new WebAudioSynth(audioContext), { muted: isSoundMuted(store) });
+// Hovers and clicks on anything marked data-sound: Tokens, Candidates and controls.
+listenForPointerSounds(root, soundCues);
+
 mountAppShell(root, {
-  onToggleTheme: () => showTheme(toggleTheme(store, systemTheme())),
+  onToggleTheme: () => {
+    const theme = toggleTheme(store, systemTheme());
+    showTheme(theme);
+    soundCues.hearInteraction({ type: "theme", dark: theme === "dark" });
+  },
   onChooseLanguage: (chosen) => {
+    soundCues.hearInteraction({ type: "language" });
     language = chosen;
     chooseLanguage(store, chosen);
     showSeed();
@@ -67,13 +80,30 @@ function showSeed(): void {
   void controller.showSeed(text);
 }
 
-const view = mountGenerationView(generationRoot, {
+const generationView = mountGenerationView(generationRoot, {
   knob,
   text: (key) => translate(language, key),
   onSelectStep: (stepIndex) => void controller.selectStep(stepIndex),
   onForceCandidate: (candidate) => void controller.forceCandidate(candidate),
-  onRemoveNoise: (id) => controller.removeNoise(id),
+  onRemoveNoise: (id) => {
+    soundCues.hearInteraction({ type: "remove-noise" });
+    controller.removeNoise(id);
+  },
 });
+// Influence arrives piece by piece through the Noise blocks and the Context, shown in that
+// order on every render; each newly shaded piece gets a blip.
+let noiseShades: (number | undefined)[] = [];
+const view: GenerationView = {
+  ...generationView,
+  showNoiseBlocks: (blocks) => {
+    generationView.showNoiseBlocks(blocks);
+    noiseShades = blocks.map((block) => block.influence?.strength);
+  },
+  showContext: (pieces) => {
+    generationView.showContext(pieces);
+    soundCues.hearInfluence([...noiseShades, ...pieces.map((piece) => piece.influence?.strength)]);
+  },
+};
 const worker = new Worker(new URL("./model/transformers-worker.ts", import.meta.url), { type: "module" });
 const contextBarRoot = document.createElement("div");
 generationRoot.before(contextBarRoot);
@@ -91,7 +121,10 @@ const controller = new GenerationController(model, view, contextMeter, {
 const noiseRoot = document.createElement("div");
 generationRoot.before(noiseRoot);
 mountNoiseButton(noiseRoot, {
-  onAddNoise: () => void controller.addNoise(noiseText(language, seedChoice, controller.noiseBlockCount)),
+  onAddNoise: () => {
+    soundCues.hearInteraction({ type: "add-noise" });
+    void controller.addNoise(noiseText(language, seedChoice, controller.noiseBlockCount));
+  },
   text: (key) => translate(language, key),
 });
 
@@ -103,10 +136,6 @@ mountTemperatureControl(temperatureRoot, {
   text: (key) => translate(language, key),
 });
 
-// Sound: cues decide what to play, the synth plays it once a gesture has unlocked audio.
-const audioContext = new AudioContext();
-resumeOnFirstGesture(audioContext, window);
-const soundCues = new SoundCues(new WebAudioSynth(audioContext), { muted: isSoundMuted(store) });
 controller.subscribe((event) => soundCues.hearGeneration(event));
 knob.subscribe((event) => soundCues.hearKnob(event));
 contextMeter.subscribe((reading) => soundCues.hearMeter(reading));

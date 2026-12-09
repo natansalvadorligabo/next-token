@@ -66,11 +66,16 @@ export function listenForPointerSounds(root: HTMLElement, cues: Pick<SoundCues, 
     const hover = element && hoverOf(soundTargetOf(element), event.pointerType);
     if (hover) cues.hearHover(hover);
   });
-  root.addEventListener("click", (event) => {
-    const element = soundingElement(event.target);
-    const interaction = element && interactionOf(soundTargetOf(element));
-    if (interaction) cues.hearInteraction(interaction);
-  });
+  // Capture: a click often re-renders what was clicked, and a detached element has no position to pan by.
+  root.addEventListener(
+    "click",
+    (event) => {
+      const element = soundingElement(event.target);
+      const interaction = element && interactionOf(soundTargetOf(element));
+      if (interaction) cues.hearInteraction(interaction);
+    },
+    { capture: true },
+  );
 }
 
 function soundingElement(target: EventTarget | null): HTMLElement | null {

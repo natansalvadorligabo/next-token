@@ -322,6 +322,7 @@ function contextPieces(
       generated: true,
       stepIndex,
       forced: step.forced ?? false,
+      probability: step.chosen.probability,
       ...(influence && { influence }),
     };
   });

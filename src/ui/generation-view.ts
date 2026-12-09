@@ -17,6 +17,8 @@ export interface ContextPiece {
   readonly stepIndex?: number;
   /** For a generated Token, whether it is a Forced token. */
   readonly forced?: boolean;
+  /** For a generated Token, the probability it had when chosen; its hover cue is pitched by it. */
+  readonly probability?: number;
   /** The Influence of this piece's word on the selected Token, once measured. */
   readonly influence?: InfluenceShade;
 }
@@ -77,7 +79,7 @@ const VIEW_HTML = `
     <p class="text-2xl leading-relaxed sm:text-3xl">
       <span id="noise-blocks" class="flex flex-wrap empty:hidden"></span><span id="context" class="whitespace-pre-wrap"></span>
       <span class="relative ml-1 inline-block translate-y-1 align-baseline">
-        <button id="knob" type="button" disabled data-state="idle" data-i18n-label="knob.generate"
+        <button id="knob" type="button" disabled data-state="idle" data-sound="control" data-i18n-label="knob.generate"
           class="group inline-flex size-9 cursor-grab items-center justify-center rounded-full border-2 border-primary bg-background transition select-none hover:scale-110 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 data-[state=dragging]:scale-125 data-[state=dragging]:cursor-grabbing data-[state=dragging]:bg-primary/15 data-[state=generating]:animate-pulse data-[state=generating]:cursor-pointer">
           <span class="size-3 rounded-full bg-primary transition-all group-data-[state=generating]:rounded-sm"></span>
         </button>
@@ -195,6 +197,7 @@ function contextSpan(piece: ContextPiece, actions: GenerationActions): HTMLEleme
     const span = document.createElement("span");
     span.textContent = piece.text;
     span.className = TOKEN_CLASS;
+    span.dataset.sound = "token";
     return span;
   }
   // A button, so a generated Token can be picked with the keyboard as well as the pointer.
@@ -202,6 +205,9 @@ function contextSpan(piece: ContextPiece, actions: GenerationActions): HTMLEleme
   token.type = "button";
   token.textContent = piece.text;
   token.dataset.step = String(stepIndex);
+  // Read by the hover and click cues (src/sound/pointer-sounds.ts).
+  token.dataset.sound = "token";
+  if (piece.probability !== undefined) token.dataset.probability = String(piece.probability);
   token.className = `${TOKEN_CLASS} cursor-pointer whitespace-pre-wrap transition hover:ring-2 hover:ring-ring focus-visible:outline-2 focus-visible:outline-ring data-[selected]:ring-2 data-[selected]:ring-primary ${
     piece.forced ? `${FORCED_CLASSES} underline decoration-dotted underline-offset-4` : "bg-accent text-accent-foreground"
   }`;
@@ -211,7 +217,10 @@ function contextSpan(piece: ContextPiece, actions: GenerationActions): HTMLEleme
 }
 
 function shadedByInfluence(element: HTMLElement, piece: ContextPiece, actions: GenerationActions): HTMLElement {
-  if (piece.influence) shadeByInfluence(element, piece.influence, actions.text);
+  if (!piece.influence) return element;
+  shadeByInfluence(element, piece.influence, actions.text);
+  // Pitches the word's hover cue (src/sound/pointer-sounds.ts).
+  element.dataset.influence = String(piece.influence.strength);
   return element;
 }
 
@@ -239,6 +248,8 @@ function candidateRow(candidate: Candidate, step: GenerationStep, actions: Gener
     isForced ? `${FORCED_CLASSES} font-semibold` : isChosen ? "bg-accent font-semibold" : ""
   }`;
   labelWith(pick, "candidates.force", actions.text);
+  pick.dataset.sound = "candidate";
+  pick.dataset.probability = String(candidate.probability);
   pick.addEventListener("click", () => actions.onForceCandidate(candidate));
   const text = document.createElement("span");
   text.className = "truncate font-mono whitespace-pre";

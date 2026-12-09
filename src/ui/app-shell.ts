@@ -14,10 +14,10 @@ const SHELL_HTML = `
     <h1 class="font-mono text-lg font-semibold tracking-tight">next-token</h1>
     <div class="flex items-center gap-2">
       <label class="sr-only" for="language" data-i18n="language.label"></label>
-      <select id="language" class="h-9 rounded-md border bg-background px-2 text-sm">
+      <select id="language" data-sound="control" class="h-9 rounded-md border bg-background px-2 text-sm">
         ${LANGUAGES.map((language) => `<option value="${language}">${LANGUAGE_NAMES[language]}</option>`).join("")}
       </select>
-      <button id="theme-toggle" type="button" data-i18n-label="theme.toggle"
+      <button id="theme-toggle" type="button" data-i18n-label="theme.toggle" data-sound="control"
         class="inline-flex size-9 items-center justify-center rounded-md border bg-background text-base hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">
       </button>
     </div>
