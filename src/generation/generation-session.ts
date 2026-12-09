@@ -1,5 +1,5 @@
 import type { Model, Token } from "../model/model";
-import { mostLikelyTokens } from "./next-token-distribution";
+import { NextTokenDistribution } from "./next-token-distribution";
 import { sampleByProbability, type RandomSource } from "./sampling";
 
 /** How many Candidates each Generation step keeps for display. */
@@ -8,7 +8,13 @@ const CANDIDATE_COUNT = 10;
 /** A Token the model considered at a Generation step, with its probability. */
 export interface Candidate {
   readonly token: Token;
+  /** The probability shown in its bar: at the temperature in use, so 1 or 0 at temperature 0. */
   readonly probability: number;
+  /**
+   * The model's own probability (temperature 1), whatever the temperature: its confidence,
+   * which pitches the Token's sound.
+   */
+  readonly modelProbability: number;
 }
 
 /** One round in which the model looked at the whole Context and picked one Token. */
@@ -18,6 +24,22 @@ export interface GenerationStep {
   readonly candidates: readonly Candidate[];
   /** True when `chosen` is a Forced token: the visitor picked it in place of the model's choice. */
   readonly forced?: boolean;
+  /** The model's odds at this step, to show its Candidates at another temperature. */
+  readonly distribution: NextTokenDistribution;
+}
+
+/**
+ * `step` with its Candidates' probabilities at `temperature` (the slider moved): the same
+ * Tokens in the same order, only their bars change. The model's own probabilities stay.
+ *
+ * @example view.showCandidates(stepAtTemperature(session.steps[i], session.currentTemperature));
+ */
+export function stepAtTemperature(step: GenerationStep, temperature: number): GenerationStep {
+  const reweighted = (candidate: Candidate): Candidate => ({
+    ...candidate,
+    probability: step.distribution.probabilityOf(candidate.token.id, temperature),
+  });
+  return { ...step, chosen: reweighted(step.chosen), candidates: step.candidates.map(reweighted) };
 }
 
 /**
@@ -137,6 +159,11 @@ export class GenerationSession {
     this.temperature = validTemperature(temperature);
   }
 
+  /** How freely the following Generation steps pick. */
+  get currentTemperature(): number {
+    return this.temperature;
+  }
+
   /**
    * Calls `listener` with every event from now on; returns a function that unsubscribes it.
    *
@@ -172,7 +199,7 @@ export class GenerationSession {
       throw new Error(`expected one of the Candidates of step ${stepIndex}, got "${candidate.token.text}"`);
     }
     const followingCount = this.history.length - stepIndex - 1;
-    const step: GenerationStep = { chosen: candidate, candidates: replaced.candidates, forced: true };
+    const step: GenerationStep = { ...replaced, chosen: candidate, forced: true };
     const seedLength = this.tokens.length - this.history.length;
     this.tokens.splice(seedLength + stepIndex, Infinity, candidate.token);
     this.history.splice(stepIndex, Infinity, step);
@@ -208,18 +235,20 @@ export class GenerationSession {
       this.context.map((token) => token.id),
       signal,
     );
-    const ranked = mostLikelyTokens(logits, CANDIDATE_COUNT, this.temperature);
+    const distribution = NextTokenDistribution.fromLogits(logits);
+    const ranked = distribution.mostLikely(CANDIDATE_COUNT, this.temperature);
     const texts = await this.model.tokenTexts(ranked.map((entry) => entry.id));
     const candidates = ranked.map((entry, i) => ({
       token: { id: entry.id, text: texts[i] ?? "" },
       probability: entry.probability,
+      modelProbability: distribution.probabilityOf(entry.id, 1),
     }));
     if (candidates.length === 0) throw new Error("expected the model to give some Token a probability, got none");
     // Draw only among the shown Candidates (top-k), so the pick is always a bar the visitor
     // can see, and a high temperature can't reach the ~150k-entry tail of junk Tokens.
     const chosen = sampleByProbability(candidates, this.random);
     signal?.throwIfAborted();
-    const step = { chosen, candidates };
+    const step = { chosen, candidates, distribution };
     this.tokens.push(chosen.token);
     this.history.push(step);
     this.emit({ type: "step", step });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ContextMeter } from "../context-meter/context-meter";
 import { GenerationSession, type GenerationEvent } from "../generation/generation-session";
+import { NextTokenDistribution } from "../generation/next-token-distribution";
 import { KnobGesture } from "../knob/knob-gesture";
 import { FakeModel } from "../model/fake-model";
 import { SoundCues, tickPitch, type SoundCue, type Synth } from "./sound-cues";
@@ -380,6 +381,7 @@ describe("tickPitch", () => {
 });
 
 function stepWithProbability(probability: number): GenerationEvent {
-  const chosen = { token: { id: 0, text: "x" }, probability };
-  return { type: "step", step: { chosen, candidates: [chosen] } };
+  const chosen = { token: { id: 0, text: "x" }, probability, modelProbability: probability };
+  const distribution = NextTokenDistribution.fromLogits(Float32Array.of(0));
+  return { type: "step", step: { chosen, candidates: [chosen], distribution } };
 }

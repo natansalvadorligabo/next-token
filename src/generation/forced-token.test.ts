@@ -87,7 +87,8 @@ describe("Forced tokens", () => {
     const session = await GenerationSession.start(skyModel(), "The sky");
     await session.generate(1);
 
-    await expect(session.forceCandidate(0, { token: { id: 6, text: "." }, probability: 0 })).rejects.toThrow(
+    const stranger = { token: { id: 6, text: "." }, probability: 0, modelProbability: 0 };
+    await expect(session.forceCandidate(0, stranger)).rejects.toThrow(
       'expected one of the Candidates of step 0, got "."',
     );
   });

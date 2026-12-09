@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FakeModel } from "../model/fake-model";
-import { GenerationSession, type GenerationEvent } from "./generation-session";
+import { GenerationSession, stepAtTemperature, type GenerationEvent } from "./generation-session";
 
 /** Tiny model: after " sky" it prefers " is", after " is" it prefers " blue". */
 function skyModel(): FakeModel {
@@ -48,6 +48,36 @@ describe("GenerationSession", () => {
       expect.closeTo(0.3),
       expect.closeTo(0.1),
     ]);
+  });
+
+  it("each Candidate also carries the model's own probability, whatever the temperature", async () => {
+    const session = await GenerationSession.start(skyModel(), "The sky", { temperature: 0 });
+
+    await session.generate(1);
+
+    const { chosen, candidates } = session.steps[0]!;
+    expect(candidates.map((candidate) => candidate.probability)).toEqual([1, 0, 0]);
+    expect(candidates.map((candidate) => candidate.modelProbability)).toEqual([
+      expect.closeTo(0.6),
+      expect.closeTo(0.3),
+      expect.closeTo(0.1),
+    ]);
+    expect(chosen.modelProbability).toBeCloseTo(0.6);
+  });
+
+  it("shows a past step's Candidates at another temperature: the same Tokens, re-weighted", async () => {
+    const session = await GenerationSession.start(skyModel(), "The sky", { temperature: 0 });
+    await session.generate(1);
+
+    const reweighted = stepAtTemperature(session.steps[0]!, 1);
+
+    expect(reweighted.candidates.map((candidate) => candidate.token.text)).toEqual([" is", " was", " blue"]);
+    expect(reweighted.candidates.map((candidate) => candidate.probability)).toEqual([
+      expect.closeTo(0.6),
+      expect.closeTo(0.3),
+      expect.closeTo(0.1),
+    ]);
+    expect(reweighted.chosen.probability).toBeCloseTo(0.6);
   });
 
   it("marks the chosen Candidate, with its probability", async () => {
