@@ -5,12 +5,12 @@ import { PrioritizedModel } from "./influence/prioritized-model";
 import { KnobGesture } from "./knob/knob-gesture";
 import { noiseText } from "./noise/noise-texts";
 import { MODELS, type ModelEntry } from "./model/model-list";
-import { WorkerModel } from "./model/worker-model";
-import { chooseLanguage, currentLanguage, type Language } from "./preferences/language";
+import { modelInOwnWorker } from "./model/model-in-worker";
+import { startPage } from "./page-start";
+import { chooseLanguage, type Language } from "./preferences/language";
 import { acceptMobileDownload, shouldPreloadModel, type DeviceSignals } from "./preferences/mobile-download";
 import { chooseModel, currentModel } from "./preferences/model-choice";
-import { LocalStoragePreferenceStore } from "./preferences/preference-store";
-import { currentTheme, toggleTheme, type Theme } from "./preferences/theme";
+import { currentTheme, toggleTheme } from "./preferences/theme";
 import { seedChoiceText, seedTexts, type SeedChoice } from "./seeds/seed-texts";
 import { isSoundMuted, toggleMute } from "./sound/mute-preference";
 import { listenForPointerSounds } from "./sound/pointer-sounds";
@@ -27,10 +27,9 @@ import { mountNoiseButton } from "./ui/noise-view";
 import { mountSeedPicker } from "./ui/seed-picker";
 import { DEFAULT_TEMPERATURE, mountTemperatureControl } from "./ui/temperature-control";
 
-const store = new LocalStoragePreferenceStore(window.localStorage);
-const systemDarkQuery = window.matchMedia("(prefers-color-scheme: dark)");
-const systemTheme = (): Theme => (systemDarkQuery.matches ? "dark" : "light");
-let language: Language = currentLanguage(store, navigator.languages);
+const page = startPage();
+const { store, systemTheme } = page;
+let language: Language = page.language;
 let seedChoice: SeedChoice = { kind: "ready", id: seedTexts(language)[0]?.id ?? "" };
 let modelEntry: ModelEntry = currentModel(store);
 
@@ -143,14 +142,10 @@ const view: GenerationView = {
   },
 };
 
-/**
- * A model in its own worker. Each model gets a fresh worker, so disposing the old one
- * (terminating its worker) frees all of its GPU and WASM memory.
- */
+/** A model in its own worker, so switching models frees the old one's memory. */
 function modelFor(entry: ModelEntry): PrioritizedModel {
-  const worker = new Worker(new URL("./model/transformers-worker.ts", import.meta.url), { type: "module" });
   // Influence asks at background priority, so generation steps always go first.
-  return new PrioritizedModel(new WorkerModel(worker, entry));
+  return new PrioritizedModel(modelInOwnWorker(entry));
 }
 
 const contextBarRoot = document.createElement("div");
@@ -214,11 +209,9 @@ const muteToggle = mountMuteToggle(themeToggle, {
 });
 muteToggle.showMuted(isSoundMuted(store));
 
+// Again now that the shell is mounted, for the theme toggle's icon and the translated text.
 showTheme(currentTheme(store, systemTheme()));
 showLanguage(language);
-
-// Without a remembered choice, keep following the system as it changes.
-systemDarkQuery.addEventListener("change", () => showTheme(currentTheme(store, systemTheme())));
 
 let modelLoadStarted = false;
 

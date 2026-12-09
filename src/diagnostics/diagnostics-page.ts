@@ -5,11 +5,9 @@
  */
 import { translate, type StringKey } from "../i18n/strings";
 import type { LoadProgress } from "../model/model";
+import { modelInOwnWorker } from "../model/model-in-worker";
 import { DEFAULT_MODEL } from "../model/model-list";
-import { WorkerModel } from "../model/worker-model";
-import { currentLanguage } from "../preferences/language";
-import { LocalStoragePreferenceStore } from "../preferences/preference-store";
-import { currentTheme } from "../preferences/theme";
+import { startPage } from "../page-start";
 import { defaultSeedText } from "../seeds/seed-texts";
 import { PerformanceClock } from "./clock";
 import { diagnosticsText, type DiagnosticsStringKey } from "./diagnostics-strings";
@@ -24,11 +22,7 @@ const LOAD_STATUS: Record<LoadProgress["stage"], StringKey> = {
   ready: "model.ready",
 };
 
-const store = new LocalStoragePreferenceStore(window.localStorage);
-const language = currentLanguage(store, navigator.languages);
-const systemTheme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-document.documentElement.classList.toggle("dark", currentTheme(store, systemTheme) === "dark");
-document.documentElement.lang = language;
+const { language } = startPage();
 
 const text = (key: DiagnosticsStringKey): string => diagnosticsText(language, key);
 
@@ -42,8 +36,7 @@ const find = (selector: string): HTMLElement => {
 };
 
 const clock = new PerformanceClock();
-const worker = new Worker(new URL("../model/transformers-worker.ts", import.meta.url), { type: "module" });
-const model = new WorkerModel(worker, DEFAULT_MODEL);
+const model = modelInOwnWorker(DEFAULT_MODEL);
 const runButton = find("#run") as HTMLButtonElement;
 runButton.addEventListener("click", () => void benchmark());
 
