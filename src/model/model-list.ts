@@ -32,5 +32,37 @@ export const QWEN3_0_6B: ModelEntry = {
   weights: { webgpu: "q4f16", webgpuWithoutFp16: "q4", wasm: "q8" },
 };
 
-/** The model the page preloads on open. */
+// On WASM, each model takes whichever of q4 and q8 is the smaller download for it.
+export const GEMMA3_1B: ModelEntry = {
+  repository: "onnx-community/gemma-3-1b-it-ONNX",
+  provider: "Google",
+  displayName: "Gemma 3 1B",
+  downloadBytes: 784 * MEGABYTE,
+  contextWindow: 32_768,
+  weights: { webgpu: "q4f16", webgpuWithoutFp16: "q4", wasm: "q4" },
+};
+
+export const LLAMA3_2_1B: ModelEntry = {
+  repository: "onnx-community/Llama-3.2-1B-Instruct-ONNX",
+  provider: "Meta",
+  displayName: "Llama 3.2 1B",
+  downloadBytes: 1_101 * MEGABYTE,
+  contextWindow: 131_072,
+  weights: { webgpu: "q4f16", webgpuWithoutFp16: "q4", wasm: "q8" },
+};
+
+/** The lighter option for slow GPUs and phones (#4). */
+export const GEMMA3_270M: ModelEntry = {
+  repository: "onnx-community/gemma-3-270m-it-ONNX",
+  provider: "Google",
+  displayName: "Gemma 3 270M",
+  downloadBytes: 293 * MEGABYTE,
+  contextWindow: 32_768,
+  weights: { webgpu: "q4f16", webgpuWithoutFp16: "q4", wasm: "q4" },
+};
+
+/** Every model the visitor can pick, in the order the picker shows them. */
+export const MODELS: readonly ModelEntry[] = [QWEN3_0_6B, GEMMA3_1B, LLAMA3_2_1B, GEMMA3_270M];
+
+/** The model the page preloads on open; kept after the speed diagnostics (#4). */
 export const DEFAULT_MODEL: ModelEntry = QWEN3_0_6B;
