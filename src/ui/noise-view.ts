@@ -32,7 +32,7 @@ export function noiseBlockElement(
   const unit = labelled("span", "noise.tokens", text);
   const remove = document.createElement("button");
   remove.type = "button";
-  remove.className = "rounded-sm px-1 leading-none hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
+  remove.className = "inline-flex size-8 items-center justify-center rounded-sm text-base leading-none hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
   remove.dataset.i18nLabel = "noise.remove";
   remove.setAttribute("aria-label", text("noise.remove"));
   remove.title = text("noise.remove");
@@ -59,7 +59,7 @@ export function mountNoiseButton(
   button.type = "button";
   button.dataset.sound = "control";
   button.className =
-    "rounded-md border bg-card px-3 py-1.5 text-sm font-medium shadow-sm transition hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring";
+    "min-h-11 rounded-md border bg-card px-4 text-sm font-medium shadow-sm sm:min-h-10 transition hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring";
   button.addEventListener("click", actions.onAddNoise);
   const hint = labelled("p", "noise.hint", actions.text);
   hint.className = "text-sm text-muted-foreground";

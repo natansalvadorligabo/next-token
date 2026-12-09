@@ -17,7 +17,7 @@ const EDIT_DELAY_MS = 300;
 // Interface text is filled in by showLanguage (data-i18n); seed titles and texts are set
 // through textContent and value, never innerHTML.
 const PICKER_HTML = `
-  <section class="mb-6 rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
+  <section class="mb-6 rounded-xl border bg-card p-4 text-card-foreground shadow-sm sm:p-6">
     <h2 class="mb-1 text-sm font-medium text-muted-foreground" data-i18n="seed.title"></h2>
     <p class="mb-3 text-sm text-muted-foreground" data-i18n="seed.hint"></p>
     <div id="seed-choices" role="group" data-i18n-label="seed.choose" class="mb-3 flex flex-wrap gap-2"></div>
@@ -65,7 +65,7 @@ function seedButton(seed: SeedText, onClick: () => void): HTMLButtonElement {
   button.dataset.sound = "control";
   button.textContent = seed.title;
   button.className =
-    "h-9 rounded-full border px-4 text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground";
+    "min-h-11 rounded-full border px-4 py-1 text-sm sm:min-h-10 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground";
   button.addEventListener("click", onClick);
   return button;
 }

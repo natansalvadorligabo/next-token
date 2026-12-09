@@ -12,7 +12,7 @@ export interface TemperatureActions {
 
 // Labels are tagged with data-i18n, so showLanguage rewrites them on a language switch.
 const CONTROL_HTML = `
-  <section class="mt-6 rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
+  <section class="mt-6 rounded-xl border bg-card p-4 text-card-foreground shadow-sm sm:p-6">
     <div class="mb-3 flex items-baseline justify-between">
       <label for="temperature" class="text-sm font-medium text-muted-foreground" data-i18n="temperature.title"></label>
       <output id="temperature-value" for="temperature" class="font-mono text-sm tabular-nums"></output>

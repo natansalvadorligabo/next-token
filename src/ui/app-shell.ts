@@ -10,20 +10,20 @@ export interface AppShellActions {
 const LANGUAGE_NAMES: Record<Language, string> = { en: "English", "pt-BR": "Português (BR)" };
 
 const SHELL_HTML = `
-  <header class="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
+  <header class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-4 sm:px-6">
     <h1 class="font-mono text-lg font-semibold tracking-tight">next-token</h1>
-    <div class="flex items-center gap-2">
+    <div class="flex min-w-0 items-center gap-2">
       <label class="sr-only" for="language" data-i18n="language.label"></label>
-      <select id="language" data-sound="control" class="h-9 rounded-md border bg-background px-2 text-sm">
+      <select id="language" data-sound="control" class="h-11 max-w-36 min-w-0 rounded-md border bg-background px-2 text-sm sm:h-10 sm:max-w-none">
         ${LANGUAGES.map((language) => `<option value="${language}">${LANGUAGE_NAMES[language]}</option>`).join("")}
       </select>
       <button id="theme-toggle" type="button" data-i18n-label="theme.toggle" data-sound="control"
-        class="inline-flex size-9 items-center justify-center rounded-md border bg-background text-base hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">
+        class="inline-flex size-11 items-center justify-center rounded-md border bg-background text-base hover:bg-accent sm:size-10 focus-visible:outline-2 focus-visible:outline-ring">
       </button>
     </div>
   </header>
   <main class="mx-auto max-w-5xl px-4 pb-12 sm:px-6">
-    <p class="mb-6 text-2xl font-medium tracking-tight sm:text-3xl" data-i18n="app.tagline"></p>
+    <p class="mb-6 text-[clamp(1.5rem,1.1rem+1.4vw,2.5rem)] leading-tight font-medium tracking-tight text-balance" data-i18n="app.tagline"></p>
     <div id="generation"></div>
   </main>
 `;

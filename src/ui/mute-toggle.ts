@@ -24,7 +24,7 @@ export function mountMuteToggle(
   button.type = "button";
   button.dataset.sound = "control";
   button.className =
-    "inline-flex size-9 items-center justify-center rounded-md border bg-background hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring";
+    "inline-flex size-11 items-center justify-center rounded-md border bg-background hover:bg-accent sm:size-10 focus-visible:outline-2 focus-visible:outline-ring";
   button.addEventListener("click", actions.onToggle);
   sibling.before(button);
   return {

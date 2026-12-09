@@ -19,7 +19,7 @@ export interface ModelPicker {
 // Interface text is filled in by showLanguage (data-i18n); model names are set through
 // textContent, never innerHTML.
 const PICKER_HTML = `
-  <section class="mb-6 rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
+  <section class="mb-6 rounded-xl border bg-card p-4 text-card-foreground shadow-sm sm:p-6">
     <h2 class="mb-1 text-sm font-medium text-muted-foreground" data-i18n="model.title"></h2>
     <p class="mb-3 text-sm text-muted-foreground" data-i18n="model.hint"></p>
     <div id="model-choices" role="group" data-i18n-label="model.choose" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"></div>

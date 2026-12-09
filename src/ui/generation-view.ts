@@ -73,18 +73,18 @@ const VIEW_HTML = `
     </div>
     <p id="model-notice" class="mt-2 hidden text-sm text-muted-foreground"></p>
   </section>
-  <section class="mb-6 rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
+  <section class="mb-6 rounded-xl border bg-card p-4 text-card-foreground shadow-sm sm:p-6">
     <h2 class="mb-1 text-sm font-medium text-muted-foreground" data-i18n="context.title"></h2>
     <p class="mb-3 text-sm text-muted-foreground" data-i18n="context.hint"></p>
-    <p class="text-2xl leading-relaxed sm:text-3xl">
+    <p class="text-[clamp(1.375rem,1rem+1.25vw,2.25rem)] leading-relaxed [overflow-wrap:anywhere]">
       <span id="noise-blocks" class="flex flex-wrap empty:hidden"></span><span id="context" class="whitespace-pre-wrap"></span>
       <span class="relative ml-1 inline-block translate-y-1 align-baseline">
         <button id="knob" type="button" disabled data-state="idle" data-sound="control" data-i18n-label="knob.generate"
-          class="group inline-flex size-9 cursor-grab items-center justify-center rounded-full border-2 border-primary bg-background transition select-none hover:scale-110 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 data-[state=dragging]:scale-125 data-[state=dragging]:cursor-grabbing data-[state=dragging]:bg-primary/15 data-[state=generating]:animate-pulse data-[state=generating]:cursor-pointer">
-          <span class="size-3 rounded-full bg-primary transition-all group-data-[state=generating]:rounded-sm"></span>
+          class="group inline-flex size-11 cursor-grab items-center justify-center rounded-full border-2 border-primary bg-background transition select-none hover:scale-110 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 data-[state=dragging]:scale-125 data-[state=dragging]:cursor-grabbing data-[state=dragging]:bg-primary/15 data-[state=generating]:animate-pulse data-[state=generating]:cursor-pointer">
+          <span class="size-4 rounded-full bg-primary transition-all group-data-[state=generating]:rounded-sm"></span>
         </button>
         <span id="knob-counter" hidden
-          class="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 rounded-md bg-primary px-2 py-0.5 font-mono text-sm whitespace-nowrap text-primary-foreground tabular-nums shadow">
+          class="pointer-events-none absolute right-0 bottom-full mb-2 rounded-md bg-primary px-2 py-0.5 font-mono text-sm whitespace-nowrap text-primary-foreground tabular-nums shadow">
           <span id="knob-count">1</span> <span data-i18n="knob.countUnit"></span>
         </span>
       </span>
@@ -97,7 +97,7 @@ const VIEW_HTML = `
       <span><strong id="noise-effect-without" class="font-mono text-base text-foreground tabular-nums"></strong> <span data-i18n="influence.withoutNoise"></span></span>
     </p>
   </section>
-  <section class="rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
+  <section class="rounded-xl border bg-card p-4 text-card-foreground shadow-sm sm:p-6">
     <h2 class="mb-1 text-sm font-medium text-muted-foreground" data-i18n="candidates.title"></h2>
     <p class="mb-3 text-sm text-muted-foreground" data-i18n="candidates.hint"></p>
     <p id="candidates-empty" class="text-muted-foreground" data-i18n="candidates.empty"></p>
@@ -249,7 +249,7 @@ function candidateRow(candidate: Candidate, step: GenerationStep, actions: Gener
   const row = document.createElement("li");
   const pick = document.createElement("button");
   pick.type = "button";
-  pick.className = `grid w-full cursor-pointer grid-cols-[minmax(6rem,10rem)_1fr_4rem] items-center gap-3 rounded-md px-2 py-1 text-left transition hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring ${
+  pick.className = `grid w-full cursor-pointer min-h-11 grid-cols-[minmax(5rem,10rem)_1fr_4.5rem] items-center gap-2 rounded-md px-2 py-1.5 text-left sm:gap-3 transition hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring ${
     isForced ? `${FORCED_CLASSES} font-semibold` : isChosen ? "bg-accent font-semibold" : ""
   }`;
   labelWith(pick, "candidates.force", actions.text);
