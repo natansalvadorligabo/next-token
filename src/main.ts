@@ -1,6 +1,6 @@
 import "./styles.css";
 import { ContextMeter, type ContextMeterListener } from "./context-meter/context-meter";
-import { translate } from "./i18n/strings";
+import { translate, type StringKey } from "./i18n/strings";
 import { PrioritizedModel } from "./influence/prioritized-model";
 import { KnobGesture } from "./knob/knob-gesture";
 import { noiseText } from "./noise/noise-texts";
@@ -31,6 +31,8 @@ const page = startPage();
 const { store, systemTheme } = page;
 let language: Language = page.language;
 let seedChoice: SeedChoice = { kind: "ready", id: seedTexts(language)[0]?.id ?? "" };
+/** Interface text in the visitor's current language, for every part of the page. */
+const text = (key: StringKey): string => translate(language, key);
 let modelEntry: ModelEntry = currentModel(store);
 
 const root = document.querySelector<HTMLElement>("#app");
@@ -79,7 +81,7 @@ const mobileNotice = mountMobileDownloadNotice(mobileNoticeRoot, {
     acceptMobileDownload(store);
     startModelLoad();
   },
-  text: (key) => translate(language, key),
+  text,
 });
 
 const modelRoot = document.createElement("div");
@@ -97,7 +99,7 @@ const modelPicker = mountModelPicker(modelRoot, {
     contextMeter = contextMeterFor(chosen);
     void controller.switchModel(modelFor(chosen), contextMeter);
   },
-  text: (key) => translate(language, key),
+  text,
 });
 modelPicker.showModels(MODELS, modelEntry, language);
 
@@ -112,14 +114,14 @@ const seedPicker = mountSeedPicker(seedRoot, {
 
 /** Shows the chosen seed text in the current language and starts the Context over from it. */
 function showSeed(): void {
-  const text = seedChoiceText(seedChoice, language);
-  seedPicker.showSeeds(seedTexts(language), seedChoice, text);
-  void controller.showSeed(text);
+  const seedText = seedChoiceText(seedChoice, language);
+  seedPicker.showSeeds(seedTexts(language), seedChoice, seedText);
+  void controller.showSeed(seedText);
 }
 
 const generationView = mountGenerationView(generationRoot, {
   knob,
-  text: (key) => translate(language, key),
+  text,
   onSelectStep: (stepIndex) => void controller.selectStep(stepIndex),
   onForceCandidate: (candidate) => void controller.forceCandidate(candidate),
   onRemoveNoise: (id) => {
@@ -150,7 +152,7 @@ function modelFor(entry: ModelEntry): PrioritizedModel {
 
 const contextBarRoot = document.createElement("div");
 generationRoot.before(contextBarRoot);
-const contextBar = mountContextBarView(contextBarRoot, (key) => translate(language, key));
+const contextBar = mountContextBarView(contextBarRoot, text);
 /** Everything that follows the context bar's readings, carried over to each model's new meter. */
 const meterListeners: ContextMeterListener[] = [(reading) => contextBar.showReading(reading)];
 
@@ -183,7 +185,7 @@ mountNoiseButton(noiseRoot, {
     soundCues.hearInteraction({ type: "add-noise" });
     void controller.addNoise(noiseText(language, seedChoice, controller.noiseBlockCount));
   },
-  text: (key) => translate(language, key),
+  text,
 });
 
 // Its own container after the generation view, so the slider sits next to the Candidates.
@@ -191,7 +193,7 @@ const temperatureRoot = document.createElement("div");
 generationRoot.after(temperatureRoot);
 mountTemperatureControl(temperatureRoot, {
   onChange: (temperature) => controller.changeTemperature(temperature),
-  text: (key) => translate(language, key),
+  text,
 });
 
 controller.subscribe((event) => soundCues.hearGeneration(event));
@@ -205,7 +207,7 @@ const muteToggle = mountMuteToggle(themeToggle, {
     soundCues.changeMuted(muted);
     muteToggle.showMuted(muted);
   },
-  text: (key) => translate(language, key),
+  text,
 });
 muteToggle.showMuted(isSoundMuted(store));
 
