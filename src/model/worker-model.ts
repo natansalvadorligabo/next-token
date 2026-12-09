@@ -1,10 +1,10 @@
 import type { LoadProgress, Model, RequestPriority, Token, TokenId } from "./model";
 import type { ModelEntry } from "./model-list";
-import type { WorkerReply, WorkerRequest } from "./worker-protocol";
+import type { ModelRequest, WorkerReply, WorkerRequest } from "./worker-protocol";
 
 /** A request before it is given its id. */
-type WithoutId<R> = R extends WorkerRequest ? Omit<R, "requestId"> : never;
-type RequestBody = WithoutId<WorkerRequest>;
+type WithoutId<R> = R extends ModelRequest ? Omit<R, "requestId"> : never;
+type RequestBody = WithoutId<ModelRequest>;
 
 /** The slice of a Web Worker that WorkerModel talks to. */
 export interface ModelWorker {
@@ -22,7 +22,8 @@ interface PendingRequest {
 /**
  * The Model port on the page's side: forwards every call to the model worker
  * (transformers-worker.ts), so the forward passes never block the interface.
- * Aborting a call settles it at once; the worker's late answer is dropped.
+ * Aborting a call settles it at once and tells the worker to cancel it: a request still
+ * waiting there never runs, and background work stops at its next chunk.
  *
  * @example
  * const worker = new Worker(new URL("./transformers-worker.ts", import.meta.url), { type: "module" });
@@ -99,10 +100,15 @@ export class WorkerModel implements Model {
     const requestId = this.nextRequestId++;
     return new Promise((resolve, reject) => {
       this.pending.set(requestId, { resolve, reject, onProgress });
-      signal?.addEventListener("abort", () => {
-        this.pending.delete(requestId);
-        reject(signal.reason);
-      });
+      signal?.addEventListener(
+        "abort",
+        () => {
+          if (!this.pending.delete(requestId)) return; // Already answered.
+          this.worker.postMessage({ kind: "cancel", requestId });
+          reject(signal.reason);
+        },
+        { once: true },
+      );
       this.worker.postMessage({ ...body, requestId });
     });
   }

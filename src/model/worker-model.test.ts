@@ -35,6 +35,19 @@ describe("WorkerModel", () => {
     await expect(texts).resolves.toEqual([" sky"]);
   });
 
+  it("aborting a request tells the worker to cancel it, so background work stops between chunks", async () => {
+    const worker = new FakeModelWorker();
+    const model = new WorkerModel(worker, DEFAULT_MODEL);
+    const stop = new AbortController();
+    const logits = model.nextTokenLogits([1, 2], stop.signal, "background");
+
+    stop.abort();
+
+    await expect(logits).rejects.toThrow();
+    const requestId = worker.requests[0]!.requestId;
+    expect(worker.requests[1]).toEqual({ kind: "cancel", requestId });
+  });
+
   it("disposing terminates the worker, freeing its memory, and fails the requests still waiting", async () => {
     const worker = new FakeModelWorker();
     const model = new WorkerModel(worker, DEFAULT_MODEL);

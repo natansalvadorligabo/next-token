@@ -9,6 +9,8 @@ import { PrioritizedModel } from "./prioritized-model";
  */
 class GatedModel implements Model {
   readonly started: string[] = [];
+  /** The signal each call was given, by name. */
+  readonly signals = new Map<string, AbortSignal>();
   private readonly gates = new Map<string, () => void>();
   private readonly fake = new FakeModel({ vocabulary: ["a", "b"], nextProbabilities: () => ({ a: 1 }) });
 
@@ -28,7 +30,11 @@ class GatedModel implements Model {
   ): Promise<Float32Array> {
     const name = `${priority}:${context.join("")}`;
     this.started.push(name);
-    await new Promise<void>((resolve) => this.gates.set(name, resolve));
+    if (signal) this.signals.set(name, signal);
+    await new Promise<void>((resolve, reject) => {
+      this.gates.set(name, resolve);
+      signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
     return this.fake.nextTokenLogits(context, signal);
   }
 
@@ -80,21 +86,17 @@ describe("PrioritizedModel", () => {
     await background;
   });
 
-  it("runs background requests one at a time", async () => {
+  it("passes a background request's signal on, so aborting it reaches the model mid-request", async () => {
     const inner = new GatedModel();
     const model = new PrioritizedModel(inner);
-
-    const first = model.nextTokenLogits([0], undefined, "background");
-    const second = model.nextTokenLogits([1], undefined, "background");
+    const stop = new AbortController();
+    const background = model.nextTokenLogits([1], stop.signal, "background");
     await settle();
-    expect(inner.started).toEqual(["background:0"]);
 
-    inner.release("background:0");
-    await first;
-    await settle();
-    expect(inner.started).toEqual(["background:0", "background:1"]);
-    inner.release("background:1");
-    await second;
+    stop.abort();
+
+    await expect(background).rejects.toThrow();
+    expect(inner.signals.get("background:1")?.aborted).toBe(true);
   });
 
   it("drops a waiting background request when its signal is aborted, without running it", async () => {

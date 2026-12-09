@@ -16,7 +16,8 @@ import {
 } from "@huggingface/transformers";
 import type { Backend, LoadProgress, Token, TokenId } from "./model";
 import type { ModelEntry } from "./model-list";
-import type { WorkerReply, WorkerRequest } from "./worker-protocol";
+import { RequestScheduler } from "./request-scheduler";
+import type { ModelRequest, WorkerReply, WorkerRequest } from "./worker-protocol";
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -47,24 +48,34 @@ let cachedIds: TokenId[] = [];
 /** Logits after the last Token in `cachedIds`. */
 let lastLogits: Float32Array | undefined;
 
-// Requests run one at a time: two forward passes must never share the KV cache at once.
-let queue: Promise<void> = Promise.resolve();
+// One forward pass at a time, generation first: background work (Influence) runs chunk by
+// chunk, and a generation request that arrives meanwhile cuts in before the next chunk.
+const scheduler = new RequestScheduler();
 self.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
-  queue = queue.then(() => answer(event.data));
+  const request = event.data;
+  if (request.kind === "cancel") return scheduler.cancel(request.requestId);
+  void answer(request.requestId, schedule(request));
 });
 
-async function answer(request: WorkerRequest): Promise<void> {
+function schedule(request: ModelRequest): Promise<unknown> {
+  if (request.kind === "next-token-logits" && request.priority === "background") {
+    return scheduler.background(request.requestId, logitsWithoutCache(request.context));
+  }
+  return scheduler.generation(request.requestId, () => handle(request));
+}
+
+async function answer(requestId: number, value: Promise<unknown>): Promise<void> {
   try {
-    const value = await handle(request);
-    const transfer = value instanceof Float32Array ? [value.buffer] : [];
-    reply({ requestId: request.requestId, kind: "done", value }, transfer);
+    const result = await value;
+    const transfer = result instanceof Float32Array ? [result.buffer] : [];
+    reply({ requestId, kind: "done", value: result }, transfer);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    reply({ requestId: request.requestId, kind: "failed", message });
+    reply({ requestId, kind: "failed", message });
   }
 }
 
-function handle(request: WorkerRequest): Promise<unknown> {
+function handle(request: ModelRequest): Promise<unknown> {
   switch (request.kind) {
     case "load":
       return load(request.entry, (progress) =>
@@ -75,9 +86,7 @@ function handle(request: WorkerRequest): Promise<unknown> {
     case "token-texts":
       return Promise.resolve(request.ids.map((id) => tokenText(id)));
     case "next-token-logits":
-      return request.priority === "background"
-        ? logitsWithoutCache(request.context)
-        : nextTokenLogits(request.context);
+      return nextTokenLogits(request.context);
   }
 }
 
@@ -187,9 +196,11 @@ async function read(newIds: readonly TokenId[]): Promise<void> {
 /**
  * Logits for a Context read from scratch into a throwaway cache (an Influence occlusion,
  * #12). The generation's KV cache is left as it was, so the next generation step stays a
- * single-Token pass instead of rereading the whole Context.
+ * single-Token pass instead of rereading the whole Context. Yields after each chunk, so the
+ * scheduler can run a generation request in between, or stop here if the page cancelled;
+ * the scratch cache is freed either way.
  */
-async function logitsWithoutCache(context: readonly TokenId[]): Promise<Float32Array> {
+async function* logitsWithoutCache(context: readonly TokenId[]): AsyncGenerator<void, Float32Array> {
   const ids = [...loadedModel().prefix, ...context];
   if (ids.length === 0) throw new Error("expected a Context of at least one Token, got none");
   let scratch: DynamicCache | undefined;
@@ -200,6 +211,7 @@ async function logitsWithoutCache(context: readonly TokenId[]): Promise<Float32A
       if (scratch) scratch.update(pass.entries);
       else scratch = new DynamicCache(pass.entries);
       logits = pass.logits;
+      yield;
     }
   } finally {
     await scratch?.dispose();

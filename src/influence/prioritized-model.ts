@@ -4,19 +4,21 @@ import type { LoadProgress, Model, RequestPriority, Token, TokenId } from "../mo
 const nextTurn = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 /**
- * A Model that puts generation first. Generation requests pass straight through.
- * A background request (Influence) waits until no generation request is running, and
- * then one more turn of the event loop, since a generation asks for its next step right
- * after the last one ends; background requests run one at a time, so at most one
- * forward pass ever stands between a new generation request and the model.
+ * A Model that puts generation first, on the page's side. Generation requests pass straight
+ * through. A background request (Influence) is held while a generation request is running,
+ * and one more turn of the event loop after, since a generation asks for its next step right
+ * after the last one ends; so during a knob drag no background work reaches the model.
+ * Once a background request is at the model, the model keeps generation first itself: the
+ * worker runs background work one chunk (forward pass) at a time and serves any waiting
+ * generation request before the next chunk (RequestScheduler). A knob press waits at most
+ * for the chunk already running, never for a whole occlusion.
+ * The background request's signal is passed on, so an abort stops it at the model too.
  *
  * @example const model = new PrioritizedModel(new WorkerModel(worker, DEFAULT_MODEL));
  */
 export class PrioritizedModel implements Model {
   private generationRequests = 0;
   private wakeIdle: (() => void)[] = [];
-  /** The background request now at the model, so the next one waits for it. */
-  private backgroundTurn: Promise<void> = Promise.resolve();
 
   constructor(private readonly inner: Model) {}
 
@@ -42,12 +44,7 @@ export class PrioritizedModel implements Model {
     priority: RequestPriority = "generation",
   ): Promise<Float32Array> {
     if (priority === "generation") return this.forGeneration(() => this.inner.nextTokenLogits(context, signal));
-    const turn = this.backgroundTurn.then(() => this.inBackground(context, signal));
-    this.backgroundTurn = turn.then(
-      () => undefined,
-      () => undefined,
-    );
-    return turn;
+    return this.inBackground(context, signal);
   }
 
   private async forGeneration<T>(request: () => Promise<T>): Promise<T> {
@@ -63,11 +60,7 @@ export class PrioritizedModel implements Model {
   private async inBackground(context: readonly TokenId[], signal?: AbortSignal): Promise<Float32Array> {
     await this.untilGenerationIdle(signal);
     signal?.throwIfAborted();
-    // Not given the signal: the model finishes the pass anyway, and the next background
-    // request must wait for that, so the abort is honoured only once it has.
-    const logits = await this.inner.nextTokenLogits(context, undefined, "background");
-    signal?.throwIfAborted();
-    return logits;
+    return this.inner.nextTokenLogits(context, signal, "background");
   }
 
   private async untilGenerationIdle(signal?: AbortSignal): Promise<void> {
