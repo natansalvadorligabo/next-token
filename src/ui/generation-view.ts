@@ -63,7 +63,7 @@ export interface GenerationView {
 // Text comes from translations (data-i18n, filled by showLanguage) or from the model via
 // textContent, never through innerHTML, since Tokens are arbitrary text.
 const VIEW_HTML = `
-  <section class="mb-6" aria-live="polite">
+  <section id="model-load" hidden class="mb-6" aria-live="polite">
     <div class="mb-2 flex items-baseline justify-between text-sm text-muted-foreground">
       <span id="model-status" data-i18n="model.downloading"></span>
       <span id="model-percent" class="font-mono tabular-nums"></span>
@@ -136,8 +136,13 @@ export function mountGenerationView(root: HTMLElement, actions: GenerationAction
   bindKnob({ knob, counter: find("#knob-counter"), count: find("#knob-count") }, actions.knob, actions.text);
 
   return {
-    showLoadProgress: (progress) => showLoadProgress(find, label, progress),
+    // Hidden until a load starts, which on mobile waits for the visitor.
+    showLoadProgress: (progress) => {
+      find("#model-load").hidden = false;
+      showLoadProgress(find, label, progress);
+    },
     showLoadFailed: () => {
+      find("#model-load").hidden = false;
       label("#model-status", "model.failed");
       find("#model-percent").textContent = "";
     },

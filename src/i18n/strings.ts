@@ -15,6 +15,10 @@ const EN = {
     "Models from different providers all write the same way: one token at a time. Each one downloads once, then loads from your browser's cache. Switching keeps your seed text.",
   "model.choose": "Choose a model",
   "model.downloadSize": "download",
+  "mobile.title": "On a phone or tablet, the model waits for you",
+  "mobile.body":
+    "It hasn't started downloading, to spare your mobile data. It runs slower here than on a computer, and older devices may not manage it. Once downloaded, it stays in your browser's cache. You can pick a lighter model below first.",
+  "mobile.load": "Load model",
   "seed.title": "Seed text",
   "seed.choose": "Choose a seed text",
   "seed.edit": "Edit the seed text",
@@ -68,6 +72,10 @@ const PT_BR: Dictionary = {
     "Modelos de empresas diferentes escrevem do mesmo jeito: um token por vez. Cada um é baixado uma vez e depois carrega do cache do navegador. Trocar de modelo mantém o seu texto inicial.",
   "model.choose": "Escolha um modelo",
   "model.downloadSize": "de download",
+  "mobile.title": "No celular ou tablet, o modelo espera por você",
+  "mobile.body":
+    "O download ainda não começou, para poupar seus dados móveis. Aqui ele roda mais devagar do que num computador, e aparelhos mais antigos podem não dar conta. Depois de baixado, fica no cache do navegador. Se quiser, escolha antes um modelo mais leve abaixo.",
+  "mobile.load": "Carregar modelo",
   "seed.title": "Texto inicial",
   "seed.choose": "Escolha um texto inicial",
   "seed.edit": "Edite o texto inicial",

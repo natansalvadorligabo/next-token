@@ -7,6 +7,7 @@ import { noiseText } from "./noise/noise-texts";
 import { MODELS, type ModelEntry } from "./model/model-list";
 import { WorkerModel } from "./model/worker-model";
 import { chooseLanguage, currentLanguage, type Language } from "./preferences/language";
+import { acceptMobileDownload, shouldPreloadModel, type DeviceSignals } from "./preferences/mobile-download";
 import { chooseModel, currentModel } from "./preferences/model-choice";
 import { LocalStoragePreferenceStore } from "./preferences/preference-store";
 import { currentTheme, toggleTheme, type Theme } from "./preferences/theme";
@@ -19,6 +20,7 @@ import { mountAppShell, showLanguage, showTheme } from "./ui/app-shell";
 import { mountContextBarView } from "./ui/context-bar-view";
 import { GenerationController } from "./ui/generation-controller";
 import { mountGenerationView, type GenerationView } from "./ui/generation-view";
+import { mountMobileDownloadNotice } from "./ui/mobile-download-notice";
 import { mountModelPicker } from "./ui/model-picker";
 import { mountMuteToggle } from "./ui/mute-toggle";
 import { mountNoiseButton } from "./ui/noise-view";
@@ -54,6 +56,7 @@ mountAppShell(root, {
     chooseLanguage(store, chosen);
     showSeed();
     modelPicker.showModels(MODELS, modelEntry, chosen); // Sizes use the language's decimal.
+    if (!modelLoadStarted) mobileNotice.showModel(modelEntry, chosen);
     showLanguage(chosen);
   },
 });
@@ -68,6 +71,18 @@ knob.subscribe((event) => {
   if (event.type === "stop") controller.stopGeneration();
 });
 
+// On mobile the model waits for the visitor's go-ahead (spec #1, story 8); until then this
+// notice says what would download, and picking a model only changes what that is.
+const mobileNoticeRoot = document.createElement("div");
+generationRoot.before(mobileNoticeRoot);
+const mobileNotice = mountMobileDownloadNotice(mobileNoticeRoot, {
+  onLoad: () => {
+    acceptMobileDownload(store);
+    startModelLoad();
+  },
+  text: (key) => translate(language, key),
+});
+
 const modelRoot = document.createElement("div");
 generationRoot.before(modelRoot);
 const modelPicker = mountModelPicker(modelRoot, {
@@ -76,6 +91,10 @@ const modelPicker = mountModelPicker(modelRoot, {
     modelEntry = chosen;
     chooseModel(store, chosen);
     modelPicker.showModels(MODELS, chosen, language);
+    if (!modelLoadStarted) {
+      mobileNotice.showModel(chosen, language);
+      return;
+    }
     contextMeter = contextMeterFor(chosen);
     void controller.switchModel(modelFor(chosen), contextMeter);
   },
@@ -155,6 +174,8 @@ function followEveryMeter(listener: ContextMeterListener): void {
 }
 
 let contextMeter = contextMeterFor(modelEntry);
+/** The model the controller was built with; on mobile the visitor may pick another before loading. */
+const initialModelEntry = modelEntry;
 const controller = new GenerationController(modelFor(modelEntry), view, contextMeter, {
   temperature: DEFAULT_TEMPERATURE,
 });
@@ -199,6 +220,33 @@ showLanguage(language);
 // Without a remembered choice, keep following the system as it changes.
 systemDarkQuery.addEventListener("change", () => showTheme(currentTheme(store, systemTheme())));
 
-// The model starts downloading as soon as the page opens, so the first click responds at once.
+let modelLoadStarted = false;
+
+/** Downloads the chosen model, swapping it in first if the visitor picked another while waiting. */
+function startModelLoad(): void {
+  modelLoadStarted = true;
+  mobileNotice.hide();
+  if (modelEntry === initialModelEntry) {
+    void controller.loadModel();
+    return;
+  }
+  contextMeter = contextMeterFor(modelEntry);
+  void controller.switchModel(modelFor(modelEntry), contextMeter);
+}
+
+/** What the browser tells about the device, to tell a phone or tablet from a computer. */
+function deviceSignals(): DeviceSignals {
+  // userAgentData is Chromium-only and not yet in TypeScript's DOM types.
+  const userAgentData = (navigator as Navigator & { userAgentData?: { mobile: boolean } }).userAgentData;
+  return {
+    mobileHint: userAgentData?.mobile,
+    coarsePointer: window.matchMedia("(pointer: coarse)").matches,
+    screenShortSide: Math.min(window.screen.width, window.screen.height),
+  };
+}
+
 showSeed();
-void controller.loadModel();
+// On a computer the model starts downloading as soon as the page opens, so the first click
+// responds at once. On mobile it waits for the visitor, unless they accepted on an earlier visit.
+if (shouldPreloadModel(store, deviceSignals())) startModelLoad();
+else mobileNotice.showModel(modelEntry, language);
